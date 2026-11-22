@@ -22,6 +22,8 @@ export interface Env {
   throttleMs: number;
   /** A forward poll is wanted (the interval fired, or `newer` asks for the next page). */
   pollWanted: boolean;
+  /** Milliseconds the conversation still waits after a busy-like failure (model/conversation.ts retryWaitMs). */
+  backoffMs?: number;
 }
 
 /**
@@ -42,12 +44,20 @@ export const tap = (s: Sched): Sched => (s.active ? s : { pendingOlder: true, st
 export function decide(s: Sched, env: Env): Decision {
   if (env.inflight) return { do: "none" }; // asked again when the reply settles
   if (!s.pendingOlder && !env.pollWanted) return { do: "none" };
-  if (env.throttleMs > 0) return { do: "wait", ms: env.throttleMs };
+  const wait = Math.max(env.throttleMs, env.backoffMs ?? 0);
+  if (wait > 0) return { do: "wait", ms: wait };
   return s.pendingOlder ? { do: "older" } : { do: "poll" };
 }
 
 /** The pending step was sent. */
 export const sent = (s: Sched): Sched => ({ ...s, pendingOlder: false });
+
+/** Soft failures (busy, timeout, ...) in a row after which an older chain stops retrying by itself. */
+export const MAX_SOFT_RETRIES = 6;
+
+/** An older request failed softly: ask the same step again (after the backoff), a few times, then let the chain end. */
+export const afterOlderSoftFailure = (s: Sched, softFails: number): Sched =>
+  softFails <= MAX_SOFT_RETRIES ? { ...s, pendingOlder: true, active: true } : idle;
 
 /** An older reply arrived: continue through an empty-but-moving stretch, else the chain ends. */
 export function afterOlderReply(s: Sched, c: { olderEmpty: boolean; older: boolean }): Sched {

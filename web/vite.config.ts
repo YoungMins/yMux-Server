@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
@@ -41,8 +42,25 @@ function swPrecache(): Plugin {
 
 const target = process.env.YMUX_SERVER;
 
+const pkg = JSON.parse(readFileSync(new URL("./package.json", import.meta.url), "utf8")) as { version: string };
+/** The commit the page was built from: YMUX_COMMIT when the build sets it, else git when it is there, else nothing. */
+function buildCommit(): string {
+  const fromEnv = process.env.YMUX_COMMIT ?? "";
+  if (/^[0-9a-f]{7,40}$/i.test(fromEnv)) return fromEnv.slice(0, 7);
+  try {
+    const out = execFileSync("git", ["rev-parse", "--short=7", "HEAD"], { stdio: ["ignore", "pipe", "ignore"], timeout: 3000 }).toString().trim();
+    return /^[0-9a-f]{7,40}$/i.test(out) ? out : "";
+  } catch {
+    return "";
+  }
+}
+
 export default defineConfig({
   base: "./",
+  define: {
+    __APP_VERSION__: JSON.stringify(pkg.version),
+    __APP_COMMIT__: JSON.stringify(buildCommit()),
+  },
   plugins: [swPrecache()],
   build: {
     outDir: "dist",

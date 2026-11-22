@@ -6,17 +6,27 @@ import {
   itemCount,
   jumpLatest,
   items as convItems,
+  kick,
   markUnsupported,
   newConversation,
+  fallsBackToScreen,
+  isHardFailure,
   noteFailure,
+  noteSoftFailure,
   nextRequest,
+  requestRefresh,
+  retryWaitMs,
   olderRequest,
   type ChatRequest,
 } from "../model/conversation";
-import { afterOlderReply, decide, idle, sent, tap, throttleMs, type Sched } from "../model/chatSchedule";
+import { markNoChat, noChatNow, type NoChat } from "../model/chatSupport";
+import { afterOlderReply, afterOlderSoftFailure, decide, idle, sent, tap, throttleMs, type Sched } from "../model/chatSchedule";
 import { desktopName } from "../model/desktops";
 import { menuChoices, type Choice } from "../model/menu";
 import { formatSince } from "../model/panes";
+import { PictureStore } from "../model/pictureStore";
+import { scrollCorrection } from "../model/scrollKeep";
+import { newBudget } from "../model/pictures";
 import { paneKey, type PaneRef } from "../model/route";
 import { isOnline } from "../net/remote";
 import {
@@ -36,11 +46,14 @@ import { computerName, connectionNotice, errorText, resultText, statusText } fro
 import { h, setChildren } from "./dom";
 import { icon } from "./icons";
 import { renderMarkdown } from "./markdownDom";
+import { createPictures } from "./pictures";
 import type { Ctx, View } from "./view";
 
 type Pref = "conversation" | "screen";
 /** Desktops that answered `unknown_op` to `chat`: not asked again while this page lives. */
-const noChat = new Set<string>();
+const noChat: NoChat = new Map();
+/** The same for `image`: desktops that answered `unknown_op`, per session. */
+const noImage: NoChat = new Map();
 /** The Conversation / Screen choice per pane, for the page session. */
 const viewPref = new Map<string, Pref>();
 /** After a prompt is sent, ask for the conversation again at these delays (ms). */
@@ -48,6 +61,8 @@ const KICK_MS = [0, 900, 2200];
 const MAX_CATCH_UP = 12;
 /** The server allows 5 chat commands per second per device; a view stays under that. */
 const MAX_CHAT_PER_SEC = 4;
+/** The picture command budget (model/pictures.ts decideImage) is one for the whole page, however many views come and go. */
+const imageBudget = newBudget();
 
 const POLL_MS = 2000;
 const PEEK_LINES = 80;
@@ -85,7 +100,9 @@ export function detailView(ctx: Ctx, ref: PaneRef): View {
   const gone = h("p", { class: "notice" }, t("detail.gone"));
   const screen = h("pre", { class: "screen", tabindex: "0", "aria-label": t("detail.screen") });
   const hint = h("p", { class: "notice" }, t("detail.convUnavailable"));
-  const loadingLine = h("p", { class: "chat__empty" }, t("detail.convLoading"));
+  const tooOld = h("p", { class: "notice" }, t("detail.convTooOld"));
+  tooOld.hidden = true;
+  const loadingLine =h("p", { class: "chat__empty" }, t("detail.convLoading"));
   const noneLine = h("p", { class: "chat__empty" }, t("detail.convNone"));
   const olderBtn = h("button", { class: "chat__older", type: "button", onclick: () => loadOlder() }, t("detail.loadOlder"));
   const msgs = h("div", { class: "chat__list" });
@@ -97,15 +114,16 @@ export function detailView(ctx: Ctx, ref: PaneRef): View {
   );
   const jumpBtn = h("button", { class: "chat__older", type: "button", onclick: () => jumpToLatest() }, t("detail.jumpLatest"));
   const chat = h("div", { class: "chat" }, olderBtn, msgs, noneLine, workingRow, jumpBtn);
-  const scroll = h("div", { class: "scroll conv__scroll" }, notice, gone, hint, loadingLine, screen, chat);
+  const scroll = h("div", { class: "scroll conv__scroll" }, notice, gone, hint, tooOld, loadingLine, screen, chat);
 
   const btnConv = h("button", { class: "seg__btn", type: "button", onclick: () => setPref("conversation") }, t("detail.conversation"));
   const btnScreen = h("button", { class: "seg__btn", type: "button", onclick: () => setPref("screen") }, t("detail.screen"));
   const toggle = h("div", { class: "seg", role: "group", "aria-label": t("detail.viewSwitch") }, btnConv, btnScreen);
 
-  let conv = newConversation(noChat.has(ref.desktopId));
+  let conv = newConversation(noChatNow(noChat, ref.desktopId, remote?.sessionId ?? null));
+  let paneSig = "";
+  let seenSession: string | null = remote?.sessionId ?? null;
   let inflightN = 0;
-  let chatErrors = 0;
   let catchUp = 0;
   let loadingOlder = false;
   let anchor: { height: number; top: number } | null = null;
@@ -117,7 +135,7 @@ export function detailView(ctx: Ctx, ref: PaneRef): View {
   let shownConv = "";
   const sentAt: number[] = [];
   const openTools = new Set<string>();
-  const cache = new Map<string, { text: string; el: HTMLElement }>();
+  const cache = new Map<string, { sig: string; el: HTMLElement }>();
 
   const questionBox = h("div", { class: "qcard" });
   const bubble = h("div", { class: "bubble", role: "status", "aria-live": "polite" });
@@ -157,6 +175,31 @@ export function detailView(ctx: Ctx, ref: PaneRef): View {
     message = text;
     paintNote();
   };
+
+  // Pictures of the conversation. Their commands are held back while a write is unsettled and
+  // while the page is hidden; see model/pictures.ts decideImage for the rest of the budget.
+  const pictureStore = new PictureStore({
+    pane: paneId,
+    budget: imageBudget,
+    request: (cmd) => (remote ? remote.request(cmd) : Promise.resolve({ ok: false, code: "no_session" })),
+    now: () => performance.now(),
+    setTimer: (fn, ms) => setTimeout(fn, ms),
+    clearTimer: (tm) => clearTimeout(tm as ReturnType<typeof setTimeout>),
+    canSend: () => !document.hidden && ready() && !!pane(),
+    writeBusy: () => busy,
+    makeUrl: (bytes, type) => URL.createObjectURL(new Blob([bytes as BlobPart], { type })),
+    revokeUrl: (url) => URL.revokeObjectURL(url),
+    imageUnsupported: () => noChatNow(noImage, ref.desktopId, remote?.sessionId ?? null),
+    markImageUnsupported: () => markNoChat(noImage, ref.desktopId, remote?.sessionId ?? null),
+  });
+  /** A tile changed height: keep the reader's place (at the bottom: stay there; a tile wholly above the view: take the shift back). */
+  const onTileResize = (tile: HTMLElement, before: number, after: number): void => {
+    const fix = scrollCorrection({ stick, before, after, tileTop: tile.getBoundingClientRect().top, viewTop: scroll.getBoundingClientRect().top });
+    if (!fix) return;
+    if ("to" in fix) scroll.scrollTop = scroll.scrollHeight;
+    else scroll.scrollTop += fix.by;
+  };
+  const pictures = createPictures({ store: pictureStore, root: scroll, onResize: onTileResize });
 
   scroll.addEventListener("scroll", () => {
     stick = scroll.scrollTop + scroll.clientHeight >= scroll.scrollHeight - 24;
@@ -238,33 +281,46 @@ export function detailView(ctx: Ctx, ref: PaneRef): View {
   const bodyMode = (): "chat" | "screen" | "loading" => {
     if (!wantsChat()) return "screen";
     if (conv.loaded) return conv.conv !== "" ? "chat" : "screen";
-    return chatErrors >= 2 ? "screen" : "loading";
+    return fallsBackToScreen(conv) ? "screen" : "loading";
   };
 
+  const imagesSig = (it: ChatItem): string => (it.images ?? []).map((i) => `${i.id}:${i.type}:${i.size}`).join(",");
   const messageEl = (it: ChatItem): HTMLElement => {
+    const sig = `${it.text}\u0000${imagesSig(it)}`;
     const hit = cache.get(it.id);
-    if (hit && hit.text === it.text) return hit.el;
-    const el = h("div", { class: `msg msg--${it.role}` }, renderMarkdown(it.text));
-    cache.set(it.id, { text: it.text, el });
+    if (hit && hit.sig === sig) return hit.el;
+    // a message that is only pictures shows only the tiles
+    const body = it.images?.length && it.text.trim() === "" ? null : renderMarkdown(it.text);
+    const el = h("div", { class: `msg msg--${it.role}` }, body, pictures.tilesFor(it));
+    cache.set(it.id, { sig, el });
     return el;
   };
   const toolEl = (list: ChatItem[]): HTMLElement => {
-    if (list.length === 1) return h("div", { class: "msg-tool" }, list[0]!.text);
-    const first = list[0]!.id;
-    const d = h(
-      "details",
-      {
-        class: "msg-tools",
-        open: openTools.has(first),
-        ontoggle: () => {
-          if (d.open) openTools.add(first);
-          else openTools.delete(first);
+    const named = list.filter((it) => it.text !== "");
+    let chips: HTMLElement | null = null;
+    if (named.length === 1) {
+      chips = h("div", { class: "msg-tool" }, named[0]!.text);
+    } else if (named.length > 1) {
+      const first = list[0]!.id;
+      const d = h(
+        "details",
+        {
+          class: "msg-tools",
+          open: openTools.has(first),
+          ontoggle: () => {
+            if (d.open) openTools.add(first);
+            else openTools.delete(first);
+          },
         },
-      },
-      h("summary", null, t("detail.toolCalls", { n: list.length })),
-      ...list.map((it) => h("div", { class: "msg-tool" }, it.text)),
-    );
-    return d;
+        h("summary", null, t("detail.toolCalls", { n: named.length })),
+        ...named.map((it) => h("div", { class: "msg-tool" }, it.text)),
+      );
+      chips = d;
+    }
+    // pictures a tool handed to the agent stay visible with the row collapsed: tiles below it
+    const tiles = list.map((it) => pictures.tilesFor(it)).filter((x): x is HTMLElement => x !== null);
+    if (tiles.length === 0 && chips) return chips;
+    return h("div", { class: "msg-toolrow" }, chips, ...tiles);
   };
 
   const paintChat = (): void => {
@@ -276,6 +332,7 @@ export function detailView(ctx: Ctx, ref: PaneRef): View {
         shownConv = conv.conv;
         cache.clear();
         openTools.clear();
+        pictureStore.setConv(conv.conv); // cancels downloads, revokes every picture, drops the tiles
       }
       for (const id of cache.keys()) if (!live.has(id)) cache.delete(id);
       for (const id of openTools) if (!live.has(id)) openTools.delete(id);
@@ -295,6 +352,12 @@ export function detailView(ctx: Ctx, ref: PaneRef): View {
     chat.hidden = mode !== "chat";
     loadingLine.hidden = mode !== "loading";
     hint.hidden = !(pref() === "conversation" && conv.loaded && conv.conv === "" && !conv.unsupported);
+    tooOld.hidden = !conv.unsupported;
+    if (conv.unsupported) {
+      const v = remote?.state.appVersion;
+      const text = v ? `${t("detail.convTooOld")} (${t("ver.yMux", { v })})` : t("detail.convTooOld");
+      if (tooOld.textContent !== text) tooOld.textContent = text;
+    }
     const canToggle = !conv.unsupported && !(conv.loaded && conv.conv === "");
     toggle.hidden = !canToggle;
     for (const [b, p] of [
@@ -306,6 +369,14 @@ export function detailView(ctx: Ctx, ref: PaneRef): View {
     }
     if (mode === "chat") paintChat();
     else {
+      if (conv.loaded && conv.conv === "" && shownConv !== "") {
+        // the conversation went away: its pictures and bubbles go with it
+        shownConv = "";
+        paintedRev = -1;
+        cache.clear();
+        openTools.clear();
+        pictureStore.setConv("");
+      }
       const text = peek ? peek.lines.join("\n") : "";
       if (peek && text === "") screen.textContent = t("detail.empty");
       else if (screen.textContent !== text) screen.textContent = text;
@@ -326,6 +397,7 @@ export function detailView(ctx: Ctx, ref: PaneRef): View {
     sentAt.push(performance.now());
     inflightN++;
     let ok = false;
+    let softFailed = false;
     try {
       const r = await remote.request({ op: "chat", pane: paneId, ...req });
       if (destroyed) return;
@@ -333,25 +405,28 @@ export function detailView(ctx: Ctx, ref: PaneRef): View {
         const page = parseChatData(r.data);
         if (page) {
           conv = applyPage(conv, req, page, Date.now());
-          chatErrors = 0;
           ok = true;
         } else {
-          chatErrors++;
           conv = noteFailure(conv, req);
         }
       } else if (r.code === "unknown_op") {
-        noChat.add(ref.desktopId);
+        markNoChat(noChat, ref.desktopId, remote.sessionId);
         conv = markUnsupported(conv);
       } else {
-        chatErrors++;
-        conv = noteFailure(conv, req);
+        // busy, a rate limit, a timeout: keep what is shown and ask the same thing again later;
+        // only an unreadable page (internal) moves toward "ask the newest page"
+        if (isHardFailure(r.code)) conv = noteFailure(conv, req);
+        else {
+          conv = noteSoftFailure(conv, Date.now());
+          softFailed = true;
+        }
       }
     } finally {
       inflightN--;
     }
     paint(); // uses `anchor`, so the chain's state is settled after it
     if (older && sched.active) {
-      sched = ok ? afterOlderReply(sched, conv) : idle;
+      sched = ok ? afterOlderReply(sched, conv) : softFailed ? afterOlderSoftFailure(sched, conv.softFails) : idle;
       if (!sched.active) {
         endOlder();
         paint();
@@ -366,6 +441,22 @@ export function detailView(ctx: Ctx, ref: PaneRef): View {
   /** The one place that decides what goes out next (model/chatSchedule.ts); it runs whenever something settles. */
   function pump(pollWanted: boolean): void {
     if (destroyed) return;
+    // a new session: ask the newest page once more, so pictures switched on or off on the computer show up
+    const sid = remote?.sessionId ?? null;
+    if (sid !== null && sid !== seenSession) {
+      if (seenSession !== null) {
+        conv = requestRefresh(conv);
+        pollWanted = true;
+      }
+      seenSession = sid;
+    }
+    // a new session of this desktop (it may have been updated): ask `chat` again
+    if (conv.unsupported && !noChatNow(noChat, ref.desktopId, remote?.sessionId ?? null)) {
+      conv = { ...newConversation(false), rev: conv.rev + 1 };
+      paintedRev = -1;
+      pollWanted = true;
+      paint();
+    }
     if (document.hidden || !wantsChat() || !remote || !ready() || !pane()) {
       if (sched.active) {
         endOlder();
@@ -378,6 +469,7 @@ export function detailView(ctx: Ctx, ref: PaneRef): View {
       inflight: inflightN > 0,
       throttleMs: throttleMs(sentAt, performance.now(), MAX_CHAT_PER_SEC),
       pollWanted: pollReq !== null,
+      backoffMs: retryWaitMs(conv, Date.now()),
     });
     if (d.do === "wait") {
       wakePoll ||= pollWanted;
@@ -434,6 +526,12 @@ export function detailView(ctx: Ctx, ref: PaneRef): View {
 
   const paint = (): void => {
     const p = pane();
+    // the agent started, finished or changed: an empty conversation may have appeared
+    const sig = `${status()}|${p?.kind ?? ""}`;
+    if (sig !== paneSig) {
+      if (paneSig !== "") conv = kick(conv);
+      paneSig = sig;
+    }
     title.textContent = p?.title || t("list.untitled");
     const name = remote ? computerName(desktopName(remote.state.session?.name, ctx.fleet.get(ref.desktopId)?.pairing.desktopName ?? "")) : "";
     const since = p && p.since_ms > 0 ? ` ${formatSince(p.since_ms, Date.now(), currentLang())}` : "";
@@ -511,6 +609,7 @@ export function detailView(ctx: Ctx, ref: PaneRef): View {
       busy = false;
       bubbleOwned = false;
       paint();
+      pictureStore.wake(); // pictures waited for the write to settle
     }
     void pollNow();
   }
@@ -576,6 +675,7 @@ export function detailView(ctx: Ctx, ref: PaneRef): View {
   /** The sent prompt shows up in the transcript a moment later: ask a few times, soon. */
   function kickChat(): void {
     if (destroyed) return;
+    conv = kick(conv);
     for (const ms of KICK_MS) {
       const tm = setTimeout(() => {
         kickTimers.delete(tm);
@@ -630,15 +730,20 @@ export function detailView(ctx: Ctx, ref: PaneRef): View {
   const unsub = ctx.fleet.subscribe(() => {
     paint();
     void pollNow();
+    pictureStore.wake();
   });
   void pollNow();
   const poll = setInterval(() => void pollNow(), POLL_MS);
   const sinceTimer = setInterval(() => {
     if (!remote || !isOnline(remote.state)) return;
     paint();
+    pictureStore.wake();
   }, 1000);
   const onVisible = (): void => {
-    if (!document.hidden) void pollNow();
+    if (!document.hidden) {
+      void pollNow();
+      pictureStore.wake();
+    }
   };
   document.addEventListener("visibilitychange", onVisible);
 
@@ -646,6 +751,8 @@ export function detailView(ctx: Ctx, ref: PaneRef): View {
     el,
     destroy: () => {
       destroyed = true;
+      pictures.dispose(); // closes the viewer, then the store revokes every object URL
+      pictureStore.dispose();
       unsub();
       clearInterval(poll);
       clearInterval(sinceTimer);

@@ -386,7 +386,7 @@ async fn pairing_relay_and_removal_end_to_end() {
     let (mut device, ready) = device_login(&srv, &dev, &devk).await;
     assert_eq!(
         ready,
-        json!({"t":"ready","desktop_id":did,"desktop_online":true})
+        json!({"t":"ready","desktop_id":did,"desktop_online":true,"server":env!("CARGO_PKG_VERSION")})
     );
     let online = recv_t(&mut desktop, "device_online").await;
     assert_eq!(online["device_id"], dev);

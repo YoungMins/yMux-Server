@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Pane } from "../protocol/messages";
-import { composerAccess, composerMode, listSections, rowSubtitle, shouldQueue, showsComputers } from "./chat";
+import { composerAccess, composerMode, listSections, rowSubtitle, shouldQueue, subtitleContext, showsComputers } from "./chat";
 import { sortDesktops } from "./desktops";
 import { paneHash, paneKey, parsePaneHash, resolvePaneHash } from "./route";
 
@@ -110,6 +110,19 @@ describe("composer", () => {
     expect(composerAccess("respond")).toBe("answer");
     expect(composerAccess("view")).toBe("view");
     expect(composerAccess(null)).toBeNull();
+  });
+});
+
+describe("row subtitle context", () => {
+  it("shows only what the surrounding headers do not already show", () => {
+    // under a workspace group header and the computer's header: neither
+    expect(subtitleContext({ ws: "api", computer: "Office", inGroup: true, computerHeader: true })).toEqual({ ws: "", computer: null });
+    // a flat list under the computer's header: the workspace label is nowhere else
+    expect(subtitleContext({ ws: "api", computer: "Office", inGroup: false, computerHeader: true })).toEqual({ ws: "api", computer: null });
+    // no computer header (one computer): the computer name is not asked for, the group still says the workspace
+    expect(subtitleContext({ ws: "api", computer: null, inGroup: true, computerHeader: false })).toEqual({ ws: "", computer: null });
+    // a row with no header at all keeps both
+    expect(subtitleContext({ ws: "api", computer: "Office", inGroup: false, computerHeader: false })).toEqual({ ws: "api", computer: "Office" });
   });
 });
 

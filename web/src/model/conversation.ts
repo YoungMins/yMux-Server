@@ -44,6 +44,14 @@ export interface Conversation {
   /** Which position the last failed `after`/`before` request asked for, and how many times in a row. */
   failKey: string;
   failCount: number;
+  /** Consecutive soft failures (busy, timeout, ...): they delay the next request, they never change what is asked. */
+  softFails: number;
+  /** Unreadable replies in a row (plain requests included): two before the first load fall back to the screen. */
+  loadFails: number;
+  /** Not before this time (Date.now()). */
+  retryAfter: number;
+  /** After a new session: one plain newest-page request whose pictures are merged into what is shown. */
+  refresh: boolean;
   /** Goes up whenever what is shown changes. */
   rev: number;
 }
@@ -75,16 +83,70 @@ export const newConversation = (unsupported = false): Conversation => ({
   olderEmpty: false,
   failKey: "",
   failCount: 0,
+  softFails: 0,
+  loadFails: 0,
+  retryAfter: 0,
+  refresh: false,
   rev: 0,
 });
+
+/** Before the first reply, the screen is shown instead of "loading" only after repeated hard failures (busy and the like never count). */
+export const fallsBackToScreen = (c: Conversation): boolean => !c.loaded && c.loadFails >= 2;
+
+/** Delays after consecutive soft failures: 2, 4, 8, then 10 s. */
+export const SOFT_BACKOFF_MS = [2000, 4000, 8000, 10_000];
+export const softBackoffMs = (n: number): number => SOFT_BACKOFF_MS[Math.min(n, SOFT_BACKOFF_MS.length) - 1]!;
+
+/** Only an unreadable page counts toward "ask the newest page"; busy, rate limits, timeouts and the like just wait. */
+export const isHardFailure = (code: string): boolean => code === "internal" || code === "bad_reply";
+
+/** A soft failure: what is shown and what is asked stay as they are; the next request waits. */
+export const noteSoftFailure = (c: Conversation, now: number): Conversation => {
+  const n = c.softFails + 1;
+  return { ...c, softFails: n, retryAfter: now + softBackoffMs(n) };
+};
+
+/** Milliseconds the next request must still wait (0 when none); a clock that went backwards waits nothing. */
+export function retryWaitMs(c: Conversation, now: number): number {
+  const w = c.retryAfter - now;
+  return w > 0 && w <= SOFT_BACKOFF_MS[SOFT_BACKOFF_MS.length - 1]! ? w : 0;
+}
+
+/** A new session: ask the newest page once more and merge its pictures into what is shown. */
+export const requestRefresh = (c: Conversation): Conversation => (c.loaded && c.conv !== "" ? { ...c, refresh: true } : c);
+
+const imagesSig = (i: ChatItem): string => (i.images ?? []).map((x) => `${x.id}:${x.type}:${x.size}`).join(",");
+
+/**
+ * The held items whose pictures differ from the same items in `page` (sharing was switched on or
+ * off on the computer), updated in place; null when nothing differs.
+ */
+export function mergeImages(chunks: Chunk[], page: readonly ChatItem[]): Chunk[] | null {
+  const fresh = new Map(page.map((i) => [i.id, i]));
+  let changed = false;
+  const out = chunks.map((k) => {
+    let touched = false;
+    const list = k.items.map((i) => {
+      const f = fresh.get(i.id);
+      if (!f || imagesSig(f) === imagesSig(i)) return i;
+      touched = true;
+      const { images: _old, ...rest } = i;
+      return f.images?.length ? { ...rest, images: f.images } : rest;
+    });
+    changed ||= touched;
+    return touched ? { ...k, items: list } : k;
+  });
+  return changed ? out : null;
+}
 
 const failKeyOf = (req: ChatRequest): string => (req.after !== undefined ? `a${req.after}` : req.before !== undefined ? `b${req.before}` : "");
 
 /** A request failed (an error code, or a reply that did not parse). Plain requests are not counted. */
 export function noteFailure(c: Conversation, req: ChatRequest): Conversation {
   const key = failKeyOf(req);
-  if (key === "") return c;
-  return { ...c, failKey: key, failCount: key === c.failKey ? c.failCount + 1 : 1 };
+  const base = { ...c, loadFails: c.loadFails + 1 };
+  if (key === "") return base;
+  return { ...base, failKey: key, failCount: key === c.failKey ? c.failCount + 1 : 1 };
 }
 
 /** The request to send in place of `req`: a newest-page one when `req` has failed too often. */
@@ -121,12 +183,20 @@ export const jumpLatest = (c: Conversation): Conversation => ({ ...c, browsing: 
 /** The next poll's params, or null when nothing should be asked now. */
 export function nextRequest(c: Conversation, now: number): ChatRequest | null {
   if (c.unsupported) return null;
+  if (retryWaitMs(c, now) > 0) return null;
   if (!c.loaded || c.resync) return {};
   // a clock that went backwards must not stall the re-probe
   if (c.conv === "") return now - c.emptyAt >= REPROBE_MS || now < c.emptyAt ? {} : null;
+  if (c.refresh) return {};
   if (c.browsing) return null;
   return orNewest(c, { conv: c.conv, after: c.end });
 }
+
+/**
+ * Something happened that may have started a conversation (a prompt was sent, the pane's status or
+ * kind changed): the empty form's 30 s wait ends, so the next poll asks at once.
+ */
+export const kick = (c: Conversation): Conversation => (c.conv === "" && c.loaded ? { ...c, emptyAt: Number.NEGATIVE_INFINITY } : c);
 
 /** "Load older": the items just before the start cursor. */
 export const olderRequest = (c: Conversation): ChatRequest | null =>
@@ -153,6 +223,7 @@ function replace(c: Conversation, page: ChatPage): Conversation {
     emptyStreak: 0,
     failKey: "",
     failCount: 0,
+    refresh: false,
     rev: c.rev + 1,
   };
 }
@@ -182,8 +253,17 @@ function trim(c: Conversation, fromEnd: boolean): Conversation {
 export function applyPage(c: Conversation, req: ChatRequest, page: ChatPage, now: number): Conversation {
   // a late reply to a request asked before "jump to latest" is ignored; only the newest page counts
   if (c.resync && (req.after !== undefined || req.before !== undefined)) return c;
-  const next = applyReply(c, req, page, now);
-  return next.failCount === 0 ? next : { ...next, failKey: "", failCount: 0 };
+  let cur = c;
+  if (page.conv !== "" && page.conv === c.conv) {
+    // items held already may come again with their pictures switched on or off
+    const merged = mergeImages(c.chunks, page.items);
+    if (merged) cur = { ...c, chunks: merged, rev: c.rev + 1 };
+  }
+  const plain = req.after === undefined && req.before === undefined;
+  const next = cur.refresh && plain && page.conv !== "" && page.conv === cur.conv ? { ...cur, refresh: false } : applyReply(cur, req, page, now);
+  // an answer is a success: the failure counters and the backoff start over
+  const clean = next.failCount === 0 && next.softFails === 0 && next.loadFails === 0 && next.retryAfter === 0;
+  return clean ? next : { ...next, failKey: "", failCount: 0, softFails: 0, loadFails: 0, retryAfter: 0 };
 }
 
 function applyReply(c: Conversation, req: ChatRequest, page: ChatPage, now: number): Conversation {

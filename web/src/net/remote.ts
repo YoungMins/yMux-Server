@@ -28,6 +28,10 @@ export interface RemoteState {
   dropped: number;
   /** When this page saw the computer go from reachable to not (epoch ms), else null. */
   offlineSince: number | null;
+  /** The server's version from its `ready` frame (display only); undefined when it sent none. */
+  serverVersion?: string;
+  /** The desktop app's version from its last `session` reply; undefined when it sent none (an older yMux). */
+  appVersion?: string;
 }
 
 /** Link up, computer connected and a session open: commands can run. */
@@ -94,7 +98,10 @@ export class Remote {
           this.set({ link, desktopOnline: false, session: null });
         }
       },
-      onReady: (desktopId, online) => {
+      onServerVersion: (serverVersion) => {
+        if (this.state.serverVersion !== serverVersion) this.set({ serverVersion });
+      },
+      onReady: (desktopId, online, serverVersion) => {
         if (desktopId !== id.desktopId) {
           // The server answered for another desktop: nothing it relays here may be trusted.
           this.conn.stop();
@@ -102,7 +109,7 @@ export class Remote {
           this.set({ link: "removed", desktopOnline: false, session: null });
           return;
         }
-        this.set({ desktopOnline: online });
+        this.set(serverVersion ? { desktopOnline: online, serverVersion } : { desktopOnline: online });
         this.onReady?.();
         if (online) this.requestOpen();
       },
@@ -238,7 +245,7 @@ export class Remote {
       if (this.expiryTimer !== null) clearTimeout(this.expiryTimer);
       this.expiryTimer = null;
       this.router.setSession({ desktopId: this.id.desktopId, deviceId: this.id.deviceId, session: b.session }, b.prev);
-      this.set({ session: { cap: b.cap, name: b.name }, desktopOnline: true });
+      this.set({ session: { cap: b.cap, name: b.name }, desktopOnline: true, appVersion: b.app });
       // Keep the clock offset fresh: replace the session at least every 10 minutes.
       if (this.refreshTimer !== null) clearTimeout(this.refreshTimer);
       this.refreshTimer = setTimeout(() => {

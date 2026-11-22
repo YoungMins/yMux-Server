@@ -420,8 +420,8 @@ async fn desktop_session(state: &Arc<AppState>, ip: IpAddr, guard: UnauthGuard, 
     }
     drop(guard);
 
-    let ready =
-        json!({ "t": "ready", "devices": lock(&state.store).state.devices_of(&id) }).to_string();
+    let ready = json!({ "t": "ready", "devices": lock(&state.store).state.devices_of(&id), "server": VERSION })
+        .to_string();
     let (old, devices) = state.hub.register_desktop(&id, io.handle.clone(), ready);
     if let Some(old) = old {
         old.kill();
@@ -641,12 +641,15 @@ async fn device_session(state: &Arc<AppState>, ip: IpAddr, guard: UnauthGuard, i
     drop(guard);
 
     let did = desktop_id.clone();
-    let (old, desktop) =
-        state
-            .hub
-            .register_device(&device_id, &desktop_id, io.handle.clone(), move |online| {
-                json!({ "t": "ready", "desktop_id": did, "desktop_online": online }).to_string()
-            });
+    let (old, desktop) = state.hub.register_device(
+        &device_id,
+        &desktop_id,
+        io.handle.clone(),
+        move |online| {
+            json!({ "t": "ready", "desktop_id": did, "desktop_online": online, "server": VERSION })
+                .to_string()
+        },
+    );
     if let Some(old) = old {
         // A newer connection of the same device replaces the older one.
         old.kill();

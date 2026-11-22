@@ -17,16 +17,24 @@ import { afterAll, describe, expect, it } from "vitest";
 import { BASE, WS_BASE, hooks, incoming, lastSock, outgoing, rendezvous, sleep, until, untilAsync } from "./e2e-common";
 import { b64uEncode, newUuid } from "../src/protocol/encoding";
 import {
+  IMAGE_PART_BYTES,
   cmdFrame,
   parseBody,
   parseChatData,
+  parseImagePart,
   parseListData,
   parsePeekData,
   parseResultData,
   parseServerFrame,
+  type ChatItem,
   type ChatPage,
+  type Cmd,
+  type ImagePart,
+  type ImageRef,
   type ReplyResult,
 } from "../src/protocol/messages";
+import { PictureStore } from "../src/model/pictureStore";
+import { Download, newBudget, sniffType } from "../src/model/pictures";
 import { aadD2P, aadP2D, deriveLinkKey, generateAgreementKey, open, seal } from "../src/protocol/seal";
 import { cmdSigString, exportPublicKey, generateDeviceKey, signString } from "../src/protocol/signing";
 import { Remote } from "../src/net/remote";
@@ -421,6 +429,123 @@ describe("device against a real server and a real desktop", () => {
     expect(next.page!.conv).toBe(page.conv);
     expect(next.page!.items, "nothing is new after the end").toEqual([]);
     expect(next.page!.newer).toBe(false);
+  });
+
+  it("downloads the conversation's pictures part by part, checks each, and gets `gone` for what is not there", async () => {
+    // The fake desktop lists two pictures in the conversation (one on a user item, one on a tool
+    // item, one of them larger than 96 KiB). Nothing here assumes their ids or sizes.
+    let pane = "";
+    let first: ChatPage | null = null;
+    for (const p of [P1, P2]) {
+      const r = await remote.request({ op: "chat", pane: p });
+      const page = r.ok ? parseChatData(r.data) : null;
+      if (page && page.conv !== "") {
+        pane = p;
+        first = page;
+        break;
+      }
+    }
+    expect(first, "a pane answers chat with a conversation").not.toBeNull();
+    const conv = first!.conv;
+
+    // Walk back to the start of the conversation (the newest page is not enough in a long one).
+    const items = new Map<string, ChatItem>();
+    let page: ChatPage = first!;
+    for (let guard = 0; guard < 20; guard++) {
+      for (const i of page.items) items.set(i.id, i);
+      if (!page.older) break;
+      const r = await remote.request({ op: "chat", pane, conv, before: page.start });
+      const next = r.ok ? parseChatData(r.data) : null;
+      if (!next || next.conv !== conv) break;
+      page = next;
+      await sleep(250); // chat is limited to 5 a second
+    }
+    const withPictures = [...items.values()].filter((i) => (i.images?.length ?? 0) > 0);
+    const refs: { item: ChatItem; ref: ImageRef }[] = withPictures.flatMap((item) => item.images!.map((ref) => ({ item, ref })));
+    expect(refs.length, "the conversation carries picture descriptors (is picture sharing on in the fake desktop?)").toBeGreaterThanOrEqual(2);
+    expect(withPictures.some((i) => i.role === "user"), "a user item carries a picture").toBe(true);
+    expect(withPictures.some((i) => i.role === "tool"), "a tool item carries a picture").toBe(true);
+    expect(new Set(refs.map((r) => r.ref.id)).size, "picture ids are unique in the conversation").toBe(refs.length);
+
+    // One picture, fetched exactly as the phone does it: parts in order through the router, each
+    // parsed strictly, assembled and verified by the pictures model.
+    const fetchOne = async (ref: ImageRef) => {
+      const d = new Download(conv, ref);
+      const shapes: { part: number; parts: number; len: number }[] = [];
+      for (let guard = 0; guard < 400 && d.phase === "loading"; guard++) {
+        const i = d.candidate(performance.now());
+        if (i === null) {
+          await sleep(40);
+          continue;
+        }
+        d.markSent(i);
+        const part = parseImagePart(ok(await remote.request({ op: "image", pane, conv, id: ref.id, part: i })));
+        expect(part, `part ${i} of ${ref.id} is well-formed`).not.toBeNull();
+        expect(part, `part ${i} of ${ref.id} is there`).not.toBe("gone");
+        const p = part as ImagePart;
+        shapes.push({ part: p.part, parts: p.parts, len: p.bytes.length });
+        d.accept(i, { kind: "part", part: p }, performance.now());
+        await sleep(130); // at most 8 a second, as the phone's own budget does
+      }
+      return { d, shapes };
+    };
+    let multi = 0;
+    for (const { ref } of refs) {
+      const { d, shapes } = await fetchOne(ref);
+      expect(d.phase, `${ref.id}: ${d.reason ?? ""}`).toBe("done");
+      const parts = Math.ceil(ref.size / IMAGE_PART_BYTES);
+      expect(shapes.map((s) => s.part), "asked in order").toEqual(Array.from({ length: parts }, (_, i) => i));
+      for (const s of shapes) {
+        expect(s.parts).toBe(parts);
+        expect(s.len, `part ${s.part} length`).toBe(s.part < parts - 1 ? IMAGE_PART_BYTES : ref.size - IMAGE_PART_BYTES * (parts - 1));
+      }
+      expect(d.bytes!.length, "assembled size is the descriptor's size").toBe(ref.size);
+      expect(sniffType(d.bytes!), "the PNG signature").toBe("image/png");
+      expect(ref.type).toBe("image/png");
+      if (parts > 1) multi++;
+    }
+    expect(multi, "at least one picture needs several parts").toBeGreaterThanOrEqual(1);
+
+    // The same through the phone's store (budget, retries, verified Blob): it ends as a picture.
+    await sleep(1100); // a fresh second: the desktop answers more than 12 image commands in one `busy`
+    let revoked = 0;
+    const store = new PictureStore({
+      pane,
+      budget: newBudget(),
+      request: (cmd) => remote.request(cmd),
+      now: () => performance.now(),
+      setTimer: (fn, ms) => setTimeout(fn, ms),
+      clearTimer: (tm) => clearTimeout(tm as ReturnType<typeof setTimeout>),
+      canSend: () => true,
+      writeBusy: () => false,
+      makeUrl: (bytes, type) => URL.createObjectURL(new Blob([bytes as BlobPart], { type })),
+      revokeUrl: (url) => {
+        revoked++;
+        URL.revokeObjectURL(url);
+      },
+      imageUnsupported: () => false,
+      markImageUnsupported: () => {},
+    });
+    store.setConv(conv);
+    for (const { ref } of refs) store.load(ref);
+    await untilAsync("every picture held by the store", async () => refs.every(({ ref }) => store.state(ref).phase === "done"), 30000);
+    store.dispose();
+    expect(revoked, "every object URL was revoked").toBe(refs.length);
+
+    // What the desktop must refuse: another conversation, an id it never listed, a part past the end.
+    await sleep(1100);
+    const ref = refs[0]!.ref;
+    const parts = Math.ceil(ref.size / IMAGE_PART_BYTES);
+    const probe = async (over: Record<string, unknown>) => {
+      const r = await remote.request({ op: "image", pane, conv, id: ref.id, part: 0, ...over } as Cmd);
+      await sleep(130);
+      return parseImagePart(ok(r));
+    };
+    expect(await probe({ conv: "not-this-conversation" }), "a wrong conv").toBe("gone");
+    expect(await probe({ id: "999999.9" }), "an unknown id").toBe("gone");
+    expect(await probe({ part: parts }), "a part just past the end").toBe("gone");
+    expect(await probe({ part: 255 }), "the largest part number").toBe("gone");
+    ok(await remote.request({ op: "list" }));
   });
 
   it("reports a write the page was still typing after 5 s as delivered, result unknown, and never re-sends it", async () => {

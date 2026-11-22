@@ -273,6 +273,88 @@ a {
   color: var(--muted);
 }
 
+/* a workspace's group of panes: a header that is one toggle button, then its rows */
+.wsgroup__rows[hidden] {
+  display: none;
+}
+
+.wsgroup__head {
+  display: flex;
+  background: var(--bg);
+  border-bottom: 1px solid var(--line);
+}
+
+.wsgroup__toggle {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: var(--tap);
+  padding: 6px calc(16px + env(safe-area-inset-right)) 6px calc(16px + env(safe-area-inset-left));
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.wsgroup__toggle:hover {
+  background: var(--raised);
+}
+
+.wsgroup__chev {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-inline-end: 2px solid var(--muted);
+  border-bottom: 2px solid var(--muted);
+  transform: rotate(45deg); /* open: pointing down */
+  transition: transform 0.12s;
+}
+
+.wsgroup__toggle[aria-expanded="false"] .wsgroup__chev {
+  transform: rotate(-45deg); /* collapsed: pointing along the reading direction */
+}
+
+:root[dir="rtl"] .wsgroup__toggle[aria-expanded="false"] .wsgroup__chev {
+  transform: rotate(135deg);
+}
+
+.wsgroup__name {
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 650;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wsgroup__count {
+  flex: none;
+  min-width: 1.6em;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--raised);
+  color: var(--muted);
+  font-size: 0.75rem;
+  text-align: center;
+}
+
+.wsgroup__sum {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 0.8rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wsgroup__badge {
+  margin-inline-start: auto;
+}
+
 .row {
   display: flex;
   align-items: center;
@@ -367,6 +449,7 @@ a {
 /* ---- conversation --------------------------------------------------------------------- */
 
 .conv__scroll {
+  overflow-anchor: none; /* the view keeps the reader's place itself (detailView: older pages, tiles) */
   overflow-x: hidden;
   padding: 12px calc(16px + env(safe-area-inset-right)) 12px calc(16px + env(safe-area-inset-left));
 }
@@ -546,6 +629,138 @@ a {
   display: block;
   width: fit-content;
   margin-top: 6px;
+}
+
+/* pictures of the conversation: a tile per picture under its message, a viewer on a tap */
+.msg-toolrow {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  align-self: stretch;
+  min-width: 0;
+}
+
+.pics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+  margin-top: 6px;
+}
+
+.msg > .pics:first-child,
+.msg-toolrow > .pics:first-child {
+  margin-top: 0;
+}
+
+.pic {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: min(100%, 240px);
+  height: 96px;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--bg);
+  color: var(--muted);
+  font-size: 0.85rem;
+  text-align: center;
+  overflow: hidden;
+}
+
+.pic[data-state="done"] {
+  width: auto;
+  max-width: 100%;
+  height: auto;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  overflow: visible;
+}
+
+.pic__meta {
+  font-variant-numeric: tabular-nums;
+}
+
+.pic__btn {
+  min-height: 36px;
+  padding: 0 16px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--raised);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+
+.pic__open {
+  display: block;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: zoom-in;
+}
+
+.pic__img {
+  display: block;
+  max-width: 100%;
+  max-height: 40vh;
+  object-fit: contain;
+  border-radius: var(--r-sm);
+}
+
+.viewer {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  background: rgba(0, 0, 0, 0.98); /* the page text must not show through */
+}
+
+.viewer__scroll {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-x pan-y pinch-zoom;
+  -webkit-overflow-scrolling: touch;
+}
+
+.viewer__img {
+  max-width: 100%;
+  max-height: 100%;
+  margin: auto;
+  object-fit: contain;
+  cursor: zoom-in;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.viewer.is-zoom .viewer__img {
+  max-width: none;
+  max-height: none;
+  cursor: zoom-out;
+}
+
+.viewer__close {
+  position: absolute;
+  top: calc(8px + env(safe-area-inset-top));
+  inset-inline-end: calc(8px + env(safe-area-inset-right));
+  min-height: var(--tap);
+  padding: 0 18px;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.65);
+  color: #ffffff;
+  font: inherit;
+  cursor: pointer;
 }
 
 /* the Markdown of one message */

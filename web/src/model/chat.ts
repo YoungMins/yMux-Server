@@ -57,6 +57,14 @@ export function composerAccess(cap: Cap | null): ComposerAccess | null {
   return cap === "prompt" ? "full" : cap === "respond" ? "answer" : "view";
 }
 
+/**
+ * What a row's subtitle still has to say about where it lives: the workspace label unless a
+ * workspace group header above it says it, the computer name unless the computer's header does.
+ */
+export function subtitleContext(a: { ws: string; computer: string | null; inGroup: boolean; computerHeader: boolean }): { ws: string; computer: string | null } {
+  return { ws: a.inGroup ? "" : a.ws, computer: a.computerHeader ? null : a.computer };
+}
+
 /** "<workspace> · <computer> · <status> <time>"; empty parts are left out. */
 export function rowSubtitle(parts: { ws: string; computer: string | null; status: string; since: string }): string {
   const statusAndTime = [parts.status, parts.since].filter((s) => s !== "").join(" ");

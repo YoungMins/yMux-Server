@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { MAX_OLDER_STEPS, afterOlderReply, decide, idle, sent, tap, throttleMs, type Env, type Sched } from "./chatSchedule";
+import { MAX_OLDER_STEPS, MAX_SOFT_RETRIES, afterOlderReply, afterOlderSoftFailure, decide, idle, sent, tap, throttleMs, type Env, type Sched } from "./chatSchedule";
 
 const free: Env = { inflight: false, throttleMs: 0, pollWanted: false };
 
@@ -70,6 +70,20 @@ describe("chat scheduling", () => {
     expect(s.pendingOlder).toBe(true);
     expect(afterOlderReply(sent(s), { olderEmpty: true, older: true })).toEqual(idle);
     expect(afterOlderReply(sent(tap(idle)), { olderEmpty: true, older: false })).toEqual(idle);
+  });
+  it("a busy-like backoff holds the pending step; an older chain retries itself a few times, then ends", () => {
+    const s = tap(idle);
+    expect(decide(s, { ...free, backoffMs: 2000 })).toEqual({ do: "wait", ms: 2000 });
+    expect(decide(s, { ...free, throttleMs: 300, backoffMs: 2000 })).toEqual({ do: "wait", ms: 2000 });
+    expect(decide(s, { ...free, backoffMs: 0 })).toEqual({ do: "older" });
+    expect(decide(idle, { ...free, backoffMs: 2000 })).toEqual({ do: "none" });
+    let c = sent(s);
+    for (let n = 1; n <= MAX_SOFT_RETRIES; n++) {
+      c = afterOlderSoftFailure(c, n);
+      expect(c).toMatchObject({ pendingOlder: true, active: true });
+      c = sent(c);
+    }
+    expect(afterOlderSoftFailure(c, MAX_SOFT_RETRIES + 1)).toEqual(idle);
   });
   it("taps are ignored while a chain is active", () => {
     const s = sent(tap(idle));

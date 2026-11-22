@@ -10,7 +10,9 @@ export interface ConnectionOptions {
   deviceId: string;
   sign: (s: string) => Promise<string>;
   onLink: (link: Link) => void;
-  onReady: (desktopId: string, desktopOnline: boolean) => void;
+  onReady: (desktopId: string, desktopOnline: boolean, serverVersion?: string) => void;
+  /** The server's version, from whichever frame names it first (`challenge`, then `ready`). */
+  onServerVersion?: (version: string) => void;
   onDesktop: (online: boolean) => void;
   onBody: (body: string) => void;
   /** Server error frame after the handshake (e.g. `desktop_offline`). */
@@ -138,6 +140,7 @@ export class DeviceConnection {
     if (!f) return;
     if (!this.ready) {
       if (f.t === "challenge") {
+        if (f.server) this.o.onServerVersion?.(f.server); // the challenge names the server too, before `ready`
         try {
           const sig = await this.o.sign(deviceHelloString(this.o.deviceId, f.nonce));
           if (this.ws === ws) ws.send(deviceHello(this.o.deviceId, sig));
@@ -150,7 +153,7 @@ export class DeviceConnection {
         this.ready = true;
         this.attempt = 0;
         this.o.onLink("online");
-        this.o.onReady(f.desktopId, f.desktopOnline);
+        this.o.onReady(f.desktopId, f.desktopOnline, f.server);
       } else if (f.t === "error") {
         if (f.code === "unknown_device" || f.code === "bad_sig") {
           this.stopped = true;

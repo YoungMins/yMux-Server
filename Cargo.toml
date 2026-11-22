@@ -1,6 +1,6 @@
 [package]
 name = "ymux-server"
-version = "0.1.0"
+version = "0.19.0"
 edition = "2021"
 license = "MIT"
 description = "Relay server for yMux remote control: authenticates desktops and devices, relays frames, sends Web Push"

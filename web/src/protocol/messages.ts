@@ -1,7 +1,7 @@
 // Message builders and defensive parsers (PROTOCOL.md sections 3-6).
 // Parsers never throw: anything of the wrong shape yields null / is dropped.
 import { cleanBlock, cleanText } from "./clean";
-import { isUuid } from "./encoding";
+import { b64uDecode, isUuid } from "./encoding";
 
 export const PROTOCOL_VERSION = 1;
 export const MAX_FRAME = 256 * 1024;
@@ -48,12 +48,22 @@ export interface Peek {
 }
 
 export type ChatRole = "user" | "assistant" | "tool";
+export const IMAGE_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"] as const;
+export type ImageType = (typeof IMAGE_TYPES)[number];
+/** A picture that is part of the conversation (descriptor only; the bytes come from `image`). */
+export interface ImageRef {
+  id: string;
+  type: ImageType;
+  size: number;
+}
 export interface ChatItem {
   id: string;
   role: ChatRole;
   text: string;
   /** Epoch ms; 0 when unknown. */
   ts: number;
+  /** Present only when the desktop lists pictures for this item. */
+  images?: ImageRef[];
 }
 /** One `chat` reply. `conv === ""` is the empty form (no conversation to show). */
 export interface ChatPage {
@@ -70,6 +80,7 @@ export type Cmd =
   | { op: "list" }
   | { op: "peek"; pane: string; lines: number }
   | { op: "chat"; pane: string; conv?: string; after?: number; before?: number }
+  | { op: "image"; pane: string; conv: string; id: string; part: number }
   | { op: "answer"; pane: string; n: number; label: string; menu_id: string }
   | { op: "interrupt"; pane: string }
   | { op: "prompt"; pane: string; text: string; queue: boolean };
@@ -91,14 +102,14 @@ export interface Prev {
 }
 
 export type Body =
-  | { k: "session"; session: string; cap: Cap; name: string; open: string; nowMs: number | null; prev: Prev | null }
+  | { k: "session"; session: string; cap: Cap; name: string; open: string; nowMs: number | null; prev: Prev | null; app: string | undefined }
   | ({ k: "panes"; panes: Pane[] } & Envelope)
   | ({ k: "reply"; re: number; result: ReplyResult; ref: string | null } & Envelope)
   | ({ k: "reopen" } & Envelope);
 
 export type ServerFrame =
-  | { t: "challenge"; nonce: string }
-  | { t: "ready"; desktopId: string; desktopOnline: boolean }
+  | { t: "challenge"; nonce: string; server: string | undefined }
+  | { t: "ready"; desktopId: string; desktopOnline: boolean; server: string | undefined }
   | { t: "error"; code: string }
   | { t: "pair_result"; ok: boolean }
   | { t: "pair_challenge"; body: string }
@@ -126,6 +137,10 @@ function arr(v: unknown, max: number): unknown[] {
   return Array.isArray(v) ? v.slice(0, max) : [];
 }
 
+const VERSION_RE = /^[0-9A-Za-z.+-]{1,32}$/;
+/** A version string the server or the desktop app announced (display only): at most 32 of `[0-9A-Za-z.+-]`, else undefined. */
+export const parseVersion = (v: unknown): string | undefined => (typeof v === "string" && VERSION_RE.test(v) ? v : undefined);
+
 export function parseJson(text: unknown): unknown {
   if (typeof text !== "string" || text.length > MAX_FRAME) return undefined;
   try {
@@ -145,10 +160,10 @@ export function parseServerFrame(text: unknown): ServerFrame | null {
   switch (r.t) {
     case "challenge":
       return typeof r.nonce === "string" && NONCE_RE.test(r.nonce)
-        ? { t: "challenge", nonce: r.nonce }
+        ? { t: "challenge", nonce: r.nonce, server: parseVersion(r.server) }
         : null;
     case "ready":
-      return { t: "ready", desktopId: str(r.desktop_id, 64), desktopOnline: r.desktop_online === true };
+      return { t: "ready", desktopId: str(r.desktop_id, 64), desktopOnline: r.desktop_online === true, server: parseVersion(r.server) };
     case "error":
       return { t: "error", code: str(r.code, 64, "error") };
     case "pair_result":
@@ -249,6 +264,27 @@ const EMPTY_PAGE: ChatPage = { conv: "", agent: "", items: [], start: 0, end: 0,
 
 const isPos = (v: unknown): v is number => typeof v === "number" && Number.isSafeInteger(v) && v >= 0;
 
+/** Every part but the last holds exactly this many bytes of the file (PROTOCOL.md 5.2). */
+export const IMAGE_PART_BYTES = 98304;
+export const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
+export const MAX_IMAGE_PARTS = 256;
+export const MAX_ITEM_IMAGES = 8;
+const isImageType = (v: unknown): v is ImageType => typeof v === "string" && (IMAGE_TYPES as readonly string[]).includes(v);
+const isImageSize = (v: unknown): v is number => typeof v === "number" && Number.isSafeInteger(v) && v >= 1 && v <= MAX_IMAGE_BYTES;
+
+function parseImageRefs(v: unknown): ImageRef[] {
+  const out: ImageRef[] = [];
+  if (!Array.isArray(v)) return out;
+  for (const x of v.slice(0, MAX_ITEM_IMAGES * 4)) {
+    const r = asRec(x);
+    if (!r || typeof r.id !== "string" || !ITEM_ID_RE.test(r.id) || !isImageType(r.type) || !isImageSize(r.size)) continue;
+    if (out.some((o) => o.id === r.id)) continue;
+    out.push({ id: r.id, type: r.type, size: r.size });
+    if (out.length === MAX_ITEM_IMAGES) break;
+  }
+  return out;
+}
+
 function parseChatItem(v: unknown): ChatItem | null {
   const r = asRec(v);
   if (!r || typeof r.id !== "string" || !ITEM_ID_RE.test(r.id)) return null;
@@ -259,7 +295,39 @@ function parseChatItem(v: unknown): ChatItem | null {
       ? cleanText(r.text.slice(0, MAX_TOOL_TEXT * 4)).slice(0, MAX_TOOL_TEXT)
       : cleanBlock(r.text.slice(0, MAX_CHAT_TEXT * 2)).slice(0, MAX_CHAT_TEXT);
   const ts = typeof r.ts_ms === "number" && Number.isSafeInteger(r.ts_ms) && r.ts_ms > 0 ? r.ts_ms : 0;
-  return { id: r.id, role, text, ts };
+  const images = parseImageRefs(r.images);
+  return images.length ? { id: r.id, role, text, ts, images } : { id: r.id, role, text, ts };
+}
+
+/** One part of one picture, checked against the shape rules of PROTOCOL.md 5.2. */
+export interface ImagePart {
+  conv: string;
+  id: string;
+  type: ImageType;
+  size: number;
+  part: number;
+  parts: number;
+  bytes: Uint8Array;
+}
+
+/** An `image` reply: the part, "gone", or null when it is malformed in any way. Never throws. */
+export function parseImagePart(data: unknown): ImagePart | "gone" | null {
+  const r = asRec(data);
+  if (!r) return null;
+  if (r.result === "gone") return "gone";
+  if (typeof r.conv !== "string" || !CONV_RE.test(r.conv)) return null;
+  if (typeof r.id !== "string" || !ITEM_ID_RE.test(r.id)) return null;
+  if (!isImageType(r.type) || !isImageSize(r.size)) return null;
+  const parts = Math.ceil(r.size / IMAGE_PART_BYTES);
+  if (r.parts !== parts || parts > MAX_IMAGE_PARTS) return null;
+  if (typeof r.part !== "number" || !Number.isSafeInteger(r.part) || r.part < 0 || r.part >= parts) return null;
+  // 4 chars per 3 bytes: refuse an oversized string before decoding it
+  if (typeof r.data !== "string" || r.data.length > Math.ceil((IMAGE_PART_BYTES * 4) / 3) + 4) return null;
+  const bytes = b64uDecode(r.data);
+  if (!bytes) return null;
+  const want = r.part === parts - 1 ? r.size - IMAGE_PART_BYTES * (parts - 1) : IMAGE_PART_BYTES;
+  if (bytes.length !== want) return null;
+  return { conv: r.conv, id: r.id, type: r.type, size: r.size, part: r.part, parts, bytes };
 }
 
 /** A `chat` reply (PROTOCOL.md 5.2); null when it is malformed. Never throws. */
@@ -332,6 +400,7 @@ export function parseBody(text: unknown): Body | null {
         open: ident(r.open, 200) ?? "",
         nowMs,
         prev: parsePrev(r.prev),
+        app: parseVersion(r.app),
       };
     }
     case "panes":
@@ -375,6 +444,17 @@ export function validateCmd(cmd: Cmd): string | null {
       if (hasBefore && !isPos(cmd.before)) return "bad_request";
       return null;
     }
+    case "image":
+      return isUuid(cmd.pane) &&
+        typeof cmd.conv === "string" &&
+        CONV_RE.test(cmd.conv) &&
+        typeof cmd.id === "string" &&
+        ITEM_ID_RE.test(cmd.id) &&
+        Number.isInteger(cmd.part) &&
+        cmd.part >= 0 &&
+        cmd.part < MAX_IMAGE_PARTS
+        ? null
+        : "bad_request";
     case "answer":
       return isUuid(cmd.pane) &&
         Number.isInteger(cmd.n) &&

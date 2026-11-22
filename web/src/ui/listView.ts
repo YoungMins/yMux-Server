@@ -1,13 +1,32 @@
-import { currentLang, t } from "../i18n";
+import { currentLang, t, type Key } from "../i18n";
 import { desktopName } from "../model/desktops";
-import { listSections, rowSubtitle, showsComputers } from "../model/chat";
-import { formatSince } from "../model/panes";
+import { listSections, rowSubtitle, showsComputers, subtitleContext } from "../model/chat";
+import { collapseKey, groupPanes, parseCollapsed, serializeCollapsed, summaryParts, toggleCollapsed, type PaneGroup, type StatusCounts } from "../model/groups";
+import { comparePanes, formatSince } from "../model/panes";
 import { paneHash, paneKey } from "../model/route";
 import type { Pane } from "../protocol/messages";
 import { connectionNotice, computerName, installHint, offlineSinceText, onlineText, statusDot, statusText } from "./common";
 import { h, setChildren } from "./dom";
 import { icon } from "./icons";
 import type { Ctx, View } from "./view";
+
+const COLLAPSED_STORE = "ymux-remote-collapsed";
+const SUMMARY_KEY: Record<keyof StatusCounts, Key> = { waiting: "list.nWaiting", working: "list.nWorking", done: "list.nDone", idle: "list.nIdle" };
+
+function loadCollapsed(): Set<string> {
+  try {
+    return parseCollapsed(localStorage.getItem(COLLAPSED_STORE));
+  } catch {
+    return new Set();
+  }
+}
+function saveCollapsed(set: ReadonlySet<string>): void {
+  try {
+    localStorage.setItem(COLLAPSED_STORE, serializeCollapsed(set));
+  } catch {
+    /* storage unavailable: the choice lasts until the page closes */
+  }
+}
 
 export interface ListView extends View {
   /** Marks the open conversation (wide screens show list and conversation side by side). */
@@ -47,13 +66,15 @@ export function listView(ctx: Ctx): ListView {
   );
   let selected: string | null = null;
 
-  const row = (desktopId: string, p: Pane, computer: string | null): HTMLElement => {
+  const row = (desktopId: string, p: Pane, computer: string | null, inGroup: boolean): HTMLElement => {
     const key = paneKey({ desktopId, pane: p.pane });
+    // the computer's header (shown whenever `computer` is given) and the group header already say these
+    const ctxt = subtitleContext({ ws: p.ws, computer, inGroup, computerHeader: computer !== null });
     const sub = h("span", {
       class: "row__sub",
       "data-sub": "",
-      "data-ws": p.ws,
-      "data-computer": computer ?? "",
+      "data-ws": ctxt.ws,
+      "data-computer": ctxt.computer ?? "",
       "data-status": statusText(p.status),
       "data-since": p.since_ms > 0 ? String(p.since_ms) : null,
     });
@@ -78,6 +99,44 @@ export function listView(ctx: Ctx): ListView {
         sub,
       ),
     );
+  };
+
+  let collapsed = loadCollapsed();
+  /** A workspace's header (its toggle) and, below it, its panes; tapping the header hides or shows them. */
+  const groupEl = (desktopId: string, index: number, g: PaneGroup, computer: string | null): HTMLElement => {
+    const key = collapseKey(desktopId, g.label);
+    const id = `wsg-${desktopId}-${index}`;
+    const rows = h("div", { class: "wsgroup__rows", id }, ...g.panes.map((p) => row(desktopId, p, computer, true)));
+    const summary = summaryParts(g.counts)
+      .map((x) => t(SUMMARY_KEY[x.status as keyof StatusCounts], { n: x.n }))
+      .join(" · ");
+    const toggle = h(
+      "button",
+      {
+        class: "wsgroup__toggle",
+        type: "button",
+        "aria-controls": id,
+        onclick: () => {
+          collapsed = toggleCollapsed(collapsed, key);
+          saveCollapsed(collapsed);
+          paint();
+        },
+      },
+      h("span", { class: "wsgroup__chev", "aria-hidden": "true" }),
+      h("span", { class: "wsgroup__name" }, g.label || t("list.noWorkspace")),
+      h("span", { class: "wsgroup__count", "aria-label": t("list.nPanes", { n: g.total }) }, String(g.total)),
+      summary ? h("span", { class: "wsgroup__sum" }, summary) : null,
+      // a group that gains a waiting pane while collapsed stays collapsed, but says so
+      g.counts.waiting > 0 ? h("span", { class: "pill wsgroup__badge" }, t("list.needsYou", { n: g.counts.waiting })) : null,
+    );
+    const paint = (): void => {
+      const open = !collapsed.has(key);
+      toggle.setAttribute("aria-expanded", String(open));
+      toggle.title = t(open ? "list.collapse" : "list.expand");
+      rows.hidden = !open;
+    };
+    paint();
+    return h("div", { class: "wsgroup" }, h("div", { class: "wsgroup__head" }, toggle), rows);
   };
 
   const render = (): void => {
@@ -117,7 +176,14 @@ export function listView(ctx: Ctx): ListView {
       if (s.panes.length === 0 && entry.remote.state.panes !== null) {
         parts.push(h("p", { class: "muted pad" }, t("list.empty")));
       }
-      for (const p of s.panes) parts.push(row(s.desktopId, p, multi ? s.name : null));
+      // One workspace (or none): the flat attention-first list as before. Several: a collapsible group
+      // each, in the computer's own workspace order, attention-first inside every group.
+      const groups = groupPanes(entry.remote.state.panes ?? [], comparePanes);
+      if (groups.length <= 1) {
+        for (const p of s.panes) parts.push(row(s.desktopId, p, multi ? s.name : null, false));
+      } else {
+        groups.forEach((g, i) => parts.push(groupEl(s.desktopId, i, g, multi ? s.name : null)));
+      }
     }
     setChildren(body, ...parts);
     tickSince(body);

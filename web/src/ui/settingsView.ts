@@ -1,5 +1,7 @@
 import { LANGS, LANG_NAMES, currentLang, isLang, savedLang, setLang, t, type Key } from "../i18n";
 import { desktopName } from "../model/desktops";
+import { firstVersion, pageDiffersFromServer } from "../model/versions";
+import { APP_COMMIT, APP_VERSION } from "../version";
 import { disablePush, enablePush, pushStatus, pushSupported, type PushStatus } from "../net/push";
 import { isOnline } from "../net/remote";
 import { computerName, installHint, offlineSinceText, onlineText } from "./common";
@@ -166,6 +168,26 @@ export function settingsView(ctx: Ctx): View {
 
   const dropped = ctx.fleet.remotes().reduce((n, r) => n + r.state.dropped, 0);
   const removeAllBox = h("div", { class: "rows" });
+  const versionsBox = h("div", { class: "rows" });
+  const paintVersions = (): void => {
+    const entries = ctx.fleet.entries();
+    const server = firstVersion(entries.map((e) => e.remote.state.serverVersion));
+    const row = (label: string, value: string): HTMLElement =>
+      h("div", { class: "srow" }, h("div", { class: "srow__text" }, h("div", { class: "srow__label" }, label), h("div", { class: "srow__value" }, value)));
+    setChildren(
+      versionsBox,
+      row(t("ver.app"), APP_VERSION ? `${APP_VERSION}${APP_COMMIT ? ` (${APP_COMMIT})` : ""}` : t("ver.unknown")),
+      row(t("ver.server"), server ?? t("ver.unknown")),
+      ...entries.map(({ pairing, remote }) => {
+        const name = computerName(desktopName(remote.state.session?.name, pairing.desktopName));
+        const v = remote.state.appVersion;
+        return row(name, v ? t("ver.yMux", { v }) : `yMux ${t("ver.unknown")}`);
+      }),
+      pageDiffersFromServer(APP_VERSION, server) ? h("p", { class: "notice", role: "status" }, t("ver.stale")) : null,
+    );
+  };
+  paintVersions();
+  const unsubVersions = ctx.fleet.subscribe(paintVersions);
   const paintRemoveAll = (): void => {
     setChildren(
       removeAllBox,
@@ -212,6 +234,7 @@ export function settingsView(ctx: Ctx): View {
           h("div", { class: "rows" }, h("div", { class: "srow" }, select)),
         ),
         h("section", { class: "sgroup" }, h("h2", { class: "sgroup__label" }, t("settings.device")), removeAllBox),
+        h("section", { class: "sgroup" }, h("h2", { class: "sgroup__label" }, t("ver.title")), versionsBox),
       ),
     ),
   );
@@ -220,6 +243,7 @@ export function settingsView(ctx: Ctx): View {
     destroy: () => {
       unsub();
       unsubAll();
+      unsubVersions();
       if (armTimer) clearTimeout(armTimer);
     },
   };

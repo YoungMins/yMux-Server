@@ -218,7 +218,10 @@ The detail screen of an agent shows its conversation (Claude Code, Codex) as cha
 rendered Markdown (tables, lists and code scroll or wrap to fit the phone), with a **Screen**
 toggle in the header for the raw terminal text. It needs a yMux that knows the `chat` op
 (PROTOCOL.md 5.2); an older yMux simply keeps showing the screen. The desktop reads the agent's own
-transcript, and conversation sharing can be turned off in yMux's settings.
+transcript, and conversation sharing can be turned off in yMux's settings. Pictures that are part of
+the conversation (attached to a message, or handed to the agent by a tool) can be shown as
+thumbnails you tap to enlarge; this is off by default and switched on in yMux's settings, and
+pictures cannot be redacted, so anything in them reaches the phone as it is.
 
 ### Several computers
 

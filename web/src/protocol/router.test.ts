@@ -265,6 +265,22 @@ describe("no automatic retry", () => {
     expect(await r).toEqual({ ok: true, data: { lines: [] } });
   });
 
+  it("treats an image command as a read: asked again in the new session", async () => {
+    const { router, fire, sent } = setup();
+    router.setSession(ctx("S1"));
+    const r = router.request({ op: "image", pane: PANE, conv: "c", id: "1.0", part: 2 });
+    await flush();
+    fire(CLIENT_TIMEOUT_MS);
+    router.setSession(ctx("S2"), prev("S1", 1));
+    await flush();
+    expect(sent("image").map((x) => [x.session, x.seq])).toEqual([
+      ["S1", 1],
+      ["S2", 1],
+    ]);
+    expect(router.handleReply(1, { ok: true, data: { result: "gone" } })).toBe(true);
+    expect(await r).toEqual({ ok: true, data: { result: "gone" } });
+  });
+
   it("asks a read again only once", async () => {
     const { router, fire, sent } = setup();
     router.setSession(ctx("S1"));

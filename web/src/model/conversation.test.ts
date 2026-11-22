@@ -6,7 +6,14 @@ import {
   applyPage,
   groupRows,
   items,
+  fallsBackToScreen,
+  isHardFailure,
   jumpLatest,
+  kick,
+  mergeImages,
+  noteSoftFailure,
+  requestRefresh,
+  retryWaitMs,
   markUnsupported,
   newConversation,
   noteFailure,
@@ -31,6 +38,128 @@ const pg = (over: Partial<ChatPage> & { items: ChatItem[] }): ChatPage => ({
 const T = 1_000_000;
 const newest = (p: Partial<ChatPage> & { items: ChatItem[] }): Conversation => applyPage(newConversation(), {}, pg(p), T);
 
+describe("conversation: busy and other soft failures", () => {
+  it("busy never counts toward the 3-failure rule: the same request is asked again after 2, 4, 8, then 10 s", () => {
+    let c = newest({ items: range(5, 8), start: 50, end: 90, older: true });
+    const req = olderRequest(c)!;
+    expect(req).toEqual({ conv: "c1", before: 50 });
+    const waits: number[] = [];
+    for (let k = 0; k < 5; k++) {
+      c = noteSoftFailure(c, T);
+      waits.push(retryWaitMs(c, T));
+      expect(olderRequest(c), `after ${k + 1} busy`).toEqual({ conv: "c1", before: 50 });
+      expect(c.failCount).toBe(0);
+    }
+    expect(waits).toEqual([2000, 4000, 8000, 10000, 10000]);
+    expect(retryWaitMs(c, T + 10_000)).toBe(0);
+  });
+  it("load older: busy three times then success keeps the history", () => {
+    let c = newest({ items: range(5, 8), start: 50, end: 90, older: true });
+    c = applyPage(c, { conv: "c1", after: 90 }, pg({ items: range(9, 10), start: 90, end: 99 }), T);
+    for (let k = 0; k < 3; k++) c = noteSoftFailure(c, T);
+    expect(olderRequest(c)).toEqual({ conv: "c1", before: 50 });
+    c = applyPage(c, { conv: "c1", before: 50 }, pg({ items: range(1, 4), start: 10, end: 50 }), T + 30_000);
+    expect(ids(c)).toEqual(["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"]);
+    expect(c.softFails).toBe(0);
+    expect(retryWaitMs(c, T + 30_000)).toBe(0);
+  });
+  it("polls wait out the backoff, and a success resets it", () => {
+    let c = newest({ items: range(1, 2), end: 3 });
+    c = noteSoftFailure(c, T);
+    expect(nextRequest(c, T + 1000)).toBeNull();
+    expect(nextRequest(c, T + 2000)).toEqual({ conv: "c1", after: 3 });
+    c = noteSoftFailure(c, T + 2000);
+    expect(retryWaitMs(c, T + 2000)).toBe(4000);
+    c = applyPage(c, { conv: "c1", after: 3 }, pg({ items: [], start: 3, end: 3 }), T + 7000);
+    expect(c.softFails).toBe(0);
+    expect(retryWaitMs(c, T + 7000)).toBe(0);
+  });
+  it("only an unreadable page counts: three internal failures at one position ask the newest page", () => {
+    expect(isHardFailure("internal")).toBe(true);
+    expect(isHardFailure("bad_reply")).toBe(true);
+    for (const code of ["busy", "rate_limited", "timeout", "offline", "session_changed", "not_delivered"]) expect(isHardFailure(code), code).toBe(false);
+    let c = newest({ items: range(5, 8), start: 50, end: 90, older: true });
+    for (let k = 0; k < 3; k++) c = noteFailure(c, { conv: "c1", before: 50 });
+    expect(olderRequest(c)).toEqual({});
+  });
+  it("a clock that went backwards does not stall the retry", () => {
+    const c = noteSoftFailure(newest({ items: range(1, 2), end: 3 }), T);
+    expect(retryWaitMs(c, T - 60_000)).toBe(0);
+  });
+});
+
+describe("conversation: before the first load", () => {
+  it("busy, rate limits and timeouts keep the loading state and keep retrying", () => {
+    let c = newConversation();
+    for (let k = 0; k < 6; k++) c = noteSoftFailure(c, T);
+    expect(fallsBackToScreen(c)).toBe(false);
+    expect(nextRequest(c, T + 1000)).toBeNull();
+    expect(nextRequest(c, T + 10_000)).toEqual({}); // asked again once the backoff is over
+  });
+  it("two unreadable replies fall back to the screen; a success resets the count", () => {
+    let c = newConversation();
+    c = noteFailure(c, {});
+    expect(fallsBackToScreen(c)).toBe(false);
+    c = noteFailure(c, {});
+    expect(fallsBackToScreen(c)).toBe(true);
+    c = applyPage(c, {}, pg({ items: range(1, 2), end: 3 }), T);
+    expect(fallsBackToScreen(c)).toBe(false);
+  });
+  it("soft failures do not add to hard ones", () => {
+    let c = noteFailure(newConversation(), {});
+    c = noteSoftFailure(noteSoftFailure(c, T), T);
+    expect(fallsBackToScreen(c)).toBe(false);
+  });
+  it("once a conversation has loaded the fallback never applies", () => {
+    let c = newest({ items: range(1, 2), end: 3 });
+    c = noteFailure(noteFailure(c, {}), {});
+    expect(fallsBackToScreen(c)).toBe(false);
+  });
+});
+
+describe("conversation: pictures appear or go when sharing is switched", () => {
+  const withImg = (id: number, images?: ChatItem["images"]): ChatItem => ({ ...it_(id), ...(images ? { images } : {}) });
+  const IMG = [{ id: "1.0", type: "image/png" as const, size: 10 }];
+  it("mergeImages updates the pictures of held items in place, either way", () => {
+    const chunks = [{ start: 0, end: 5, items: [it_(1), withImg(2, IMG), it_(3)] }];
+    const merged = mergeImages(chunks, [withImg(1, IMG), withImg(2), it_(9)])!;
+    expect(merged[0]!.items.map((i) => i.images)).toEqual([IMG, undefined, undefined]);
+    expect("images" in merged[0]!.items[1]!).toBe(false);
+    expect(merged[0]!.items[0]!.text).toBe("m1");
+    expect(mergeImages(chunks, [it_(1), withImg(2, IMG)])).toBeNull(); // nothing differs
+    expect(mergeImages(chunks, [])).toBeNull();
+  });
+  it("a re-sent item with pictures reaches the held one", () => {
+    let c = newest({ items: range(1, 3), end: 4 });
+    const before = c.rev;
+    c = applyPage(c, { conv: "c1", after: 4 }, pg({ items: [withImg(3, IMG), it_(4)], start: 4, end: 6 }), T);
+    expect(items(c).find((i) => i.id === "3")!.images).toEqual(IMG);
+    expect(ids(c)).toEqual(["1", "2", "3", "4"]);
+    expect(c.rev).toBeGreaterThan(before);
+  });
+  it("a newest page after a refresh request updates pictures in place and keeps the loaded history", () => {
+    let c = newest({ items: range(5, 8), start: 50, end: 90, older: true });
+    c = applyPage(c, { conv: "c1", before: 50 }, pg({ items: range(1, 4), start: 10, end: 50, older: false }), T);
+    expect(nextRequest(c, T)).toEqual({ conv: "c1", after: 90 });
+    c = requestRefresh(c);
+    expect(nextRequest(c, T)).toEqual({});
+    const page = pg({ items: [it_(6), withImg(7, IMG), it_(8)], start: 70, end: 90, older: true });
+    c = applyPage(c, {}, page, T);
+    expect(ids(c)).toEqual(["1", "2", "3", "4", "5", "6", "7", "8"]);
+    expect(items(c).find((i) => i.id === "7")!.images).toEqual(IMG);
+    expect(c.refresh).toBe(false);
+    expect(c.start).toBe(10);
+    expect(nextRequest(c, T)).toEqual({ conv: "c1", after: 90 });
+  });
+  it("a refresh answered with another conversation replaces as usual; nothing to refresh before a conversation", () => {
+    let c = requestRefresh(newest({ items: range(1, 2), end: 3 }));
+    c = applyPage(c, {}, pg({ conv: "c2", items: range(1, 2), end: 3 }), T);
+    expect(c.conv).toBe("c2");
+    expect(c.refresh).toBe(false);
+    expect(requestRefresh(newConversation())).toEqual(newConversation());
+  });
+});
+
 describe("conversation: requests", () => {
   it("asks for the newest items first, then after the end", () => {
     let c = newConversation();
@@ -43,6 +172,18 @@ describe("conversation: requests", () => {
     expect(olderRequest(c)).toEqual({ conv: "c1", before: 50 });
     c = applyPage(c, { conv: "c1", before: 50 }, pg({ items: range(1, 4), start: 10, end: 50 }), T);
     expect(olderRequest(c)).toBeNull();
+  });
+  it("an empty reply waits 30 s, unless something kicks it (a prompt, a status or kind change)", () => {
+    const empty: ChatPage = { conv: "", agent: "", items: [], start: 0, end: 0, older: false, newer: false };
+    const c = applyPage(newConversation(), {}, empty, T);
+    expect(c.loaded && c.conv === "").toBe(true);
+    expect(nextRequest(c, T + 1000)).toBeNull();
+    expect(nextRequest(kick(c), T + 1000)).toEqual({});
+    expect(nextRequest(kick(c), T)).toEqual({});
+    // nothing to kick before the first reply or while a conversation is shown
+    expect(kick(newConversation())).toEqual(newConversation());
+    const shown = newest({ items: range(1, 2), end: 3 });
+    expect(kick(shown)).toBe(shown);
   });
   it("never asks again after unknown_op", () => {
     const c = markUnsupported(newConversation());
@@ -194,7 +335,9 @@ describe("conversation: a page that keeps failing", () => {
     for (let i = 0; i < 3; i++) c = noteFailure(c, req);
     expect(olderRequest(c)).toEqual({});
     const d = noteFailure(noteFailure(noteFailure(c, {}), {}), {});
-    expect(d).toBe(c);
+    // plain failures do not touch the position rule (they only count toward the first-load fallback)
+    expect([d.failKey, d.failCount]).toEqual([c.failKey, c.failCount]);
+    expect(d.loadFails).toBe(c.loadFails + 3);
   });
 });
 
