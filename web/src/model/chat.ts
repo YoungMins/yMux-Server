@@ -10,9 +10,9 @@ export type ComposerMode = "send" | "stop" | "disabled";
  * The one round button: Send when there is text, Stop (interrupt) when the box is empty and the
  * agent is working, else a disabled Send. Stop needs `respond`; nothing works while not ready.
  */
-export function composerMode(text: string, status: PaneStatus, cap: Cap | null, ready: boolean): ComposerMode {
+export function composerMode(text: string, status: PaneStatus, cap: Cap | null, ready: boolean, hasImages = false): ComposerMode {
   if (!ready) return "disabled";
-  if (text.trim() !== "") return capAllows(cap, "prompt") ? "send" : "disabled";
+  if (text.trim() !== "" || hasImages) return capAllows(cap, "prompt") ? "send" : "disabled";
   if (status === "working" && capAllows(cap, "respond")) return "stop";
   return "disabled";
 }

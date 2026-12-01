@@ -223,6 +223,15 @@ the conversation (attached to a message, or handed to the agent by a tool) can b
 thumbnails you tap to enlarge; this is off by default and switched on in yMux's settings, and
 pictures cannot be redacted, so anything in them reaches the phone as it is.
 
+### Attaching pictures to a prompt
+
+With the prompt permission, the compose box can attach up to 4 pictures (JPEG or PNG). The page shrinks
+each one to at most 2048 px as JPEG (HEIC from an iPhone is converted in the page) and sends it in
+encrypted parts with the `upload` op (PROTOCOL.md 5.2). The desktop checks the file again, strips
+metadata such as the location and types the saved path into the prompt. This is off by default and
+switched on in yMux's settings; it needs yMux 0.20.0 or later. The agent list also shows which
+account each pane runs under.
+
 ### Several computers
 
 To follow more than one computer from one phone, connect each yMux to the same server with the

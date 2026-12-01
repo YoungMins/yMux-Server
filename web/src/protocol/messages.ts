@@ -8,7 +8,8 @@ export const MAX_FRAME = 256 * 1024;
 export const MAX_PROMPT_CHARS = 16000;
 /** The desktop refuses a command plaintext over 64 KiB (PROTOCOL.md 5.1). */
 export const MAX_CMD_BYTES = 64 * 1024;
-const MENU_ID_RE = /^[A-Za-z0-9_-]{1,32}$/;
+const COLOR_RE = /^#[0-9a-fA-F]{6}$/;
+const MENU_ID_RE =/^[A-Za-z0-9_-]{1,32}$/;
 /** Highest option number the desktop will type (PROTOCOL.md 5.2). */
 export const MAX_ANSWER_N = 9;
 
@@ -30,6 +31,10 @@ export interface Pane {
   status: PaneStatus;
   since_ms: number;
   queued: number;
+  /** Account profile the pane's agent runs under; absent when none (PROTOCOL.md 5.2). */
+  account?: string;
+  /** "#rrggbb" of that account; absent when none or not a valid colour. */
+  accountColor?: string;
 }
 export interface MenuOption {
   n: number;
@@ -83,7 +88,49 @@ export type Cmd =
   | { op: "image"; pane: string; conv: string; id: string; part: number }
   | { op: "answer"; pane: string; n: number; label: string; menu_id: string }
   | { op: "interrupt"; pane: string }
-  | { op: "prompt"; pane: string; text: string; queue: boolean };
+  | { op: "prompt"; pane: string; text: string; queue: boolean; images?: string[] }
+  | { op: "upload"; upload: string; idx: number; size: number; sha256: string; data: string };
+
+/** Pictures attached to a prompt (PROTOCOL.md 5.2, `upload`): parts, limits and ids. */
+export const UPLOAD_PART_BYTES = 32768;
+export const MAX_UPLOAD_BYTES = 8 * 1024 * 1024;
+export const MAX_UPLOAD_PARTS = MAX_UPLOAD_BYTES / UPLOAD_PART_BYTES;
+export const MAX_PROMPT_IMAGES = 4;
+const UPLOAD_ID_RE = /^[A-Za-z0-9_-]{16,32}$/;
+const SHA256_RE = /^[A-Za-z0-9_-]{43}$/;
+const B64U_RE = /^[A-Za-z0-9_-]+$/;
+/** b64u of one part: 32768 bytes -> 43691 characters. */
+const MAX_UPLOAD_DATA_CHARS = Math.ceil((UPLOAD_PART_BYTES * 4) / 3);
+
+export type UploadReply =
+  | { result: "more"; next: number }
+  | { result: "done"; type: "image/jpeg" | "image/png"; width: number; height: number }
+  | { result: "off" | "full" | "invalid" | "gone" };
+
+/** The `data` of an `upload` reply; null for anything of the wrong shape. */
+export function parseUploadReply(data: unknown): UploadReply | null {
+  const r = asRec(data);
+  if (!r || typeof r.result !== "string") return null;
+  switch (r.result) {
+    case "more":
+      return typeof r.next === "number" && Number.isSafeInteger(r.next) && r.next >= 0 && r.next < MAX_UPLOAD_PARTS
+        ? { result: "more", next: r.next }
+        : null;
+    case "done": {
+      const ok = (v: unknown): v is number => typeof v === "number" && Number.isSafeInteger(v) && v > 0;
+      return (r.type === "image/jpeg" || r.type === "image/png") && ok(r.width) && ok(r.height)
+        ? { result: "done", type: r.type, width: r.width, height: r.height }
+        : null;
+    }
+    case "off":
+    case "full":
+    case "invalid":
+    case "gone":
+      return { result: r.result };
+    default:
+      return null;
+  }
+}
 
 export type ReplyResult = { ok: true; data: unknown } | { ok: false; code: string };
 
@@ -190,7 +237,8 @@ export function parseStatus(v: unknown): PaneStatus {
 export function parsePane(v: unknown): Pane | null {
   const r = asRec(v);
   if (!r || !isUuid(r.pane)) return null;
-  return {
+  const account = str(r.account, 120).trim();
+  const pane: Pane = {
     pane: r.pane,
     ws: str(r.ws, 200),
     title: str(r.title, 200),
@@ -199,6 +247,11 @@ export function parsePane(v: unknown): Pane | null {
     since_ms: Math.max(0, num(r.since_ms)),
     queued: Math.max(0, num(r.queued)),
   };
+  if (account) {
+    pane.account = account;
+    if (typeof r.account_color === "string" && COLOR_RE.test(r.account_color)) pane.accountColor = r.account_color;
+  }
+  return pane;
 }
 
 export function parsePanes(v: unknown): Pane[] {
@@ -467,12 +520,36 @@ export function validateCmd(cmd: Cmd): string | null {
         : "bad_request";
     case "interrupt":
       return isUuid(cmd.pane) ? null : "bad_request";
-    case "prompt":
+    case "prompt": {
+      const images = cmd.images;
+      if (images !== undefined) {
+        if (!Array.isArray(images) || images.length > MAX_PROMPT_IMAGES) return "bad_request";
+        if (!images.every((id) => typeof id === "string" && UPLOAD_ID_RE.test(id)) || new Set(images).size !== images.length) return "bad_request";
+      }
       return isUuid(cmd.pane) &&
         typeof cmd.text === "string" &&
-        cmd.text.length >= 1 &&
+        (cmd.text.length >= 1 || (images !== undefined && images.length > 0)) &&
         cmd.text.length <= MAX_PROMPT_CHARS &&
         typeof cmd.queue === "boolean"
+        ? null
+        : "bad_request";
+    }
+    case "upload":
+      return typeof cmd.upload === "string" &&
+        UPLOAD_ID_RE.test(cmd.upload) &&
+        Number.isInteger(cmd.idx) &&
+        cmd.idx >= 0 &&
+        cmd.idx < MAX_UPLOAD_PARTS &&
+        Number.isInteger(cmd.size) &&
+        cmd.size >= 1 &&
+        cmd.size <= MAX_UPLOAD_BYTES &&
+        cmd.idx < Math.ceil(cmd.size / UPLOAD_PART_BYTES) &&
+        typeof cmd.sha256 === "string" &&
+        SHA256_RE.test(cmd.sha256) &&
+        typeof cmd.data === "string" &&
+        cmd.data.length >= 1 &&
+        cmd.data.length <= MAX_UPLOAD_DATA_CHARS &&
+        B64U_RE.test(cmd.data)
         ? null
         : "bad_request";
     default:

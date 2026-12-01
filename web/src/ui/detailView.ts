@@ -1,5 +1,6 @@
 import { currentLang, t } from "../i18n";
-import { composerAccess, composerMode, growLayout, promptConsumed, reportTarget, shouldQueue } from "../model/chat";
+import { composerAccess, composerMode, growLayout, reportTarget, shouldQueue } from "../model/chat";
+import { afterPrompt, keepIdAfter, makePacer, newUploadId, promptCmd, runUpload, type UploadOutcome } from "../model/upload";
 import {
   applyPage,
   groupRows,
@@ -31,6 +32,7 @@ import { paneKey, type PaneRef } from "../model/route";
 import { isOnline } from "../net/remote";
 import {
   capAllows,
+  MAX_PROMPT_IMAGES,
   parseChatData,
   parsePeekData,
   parseResultData,
@@ -42,7 +44,8 @@ import {
   type ReplyResult,
 } from "../protocol/messages";
 import { COULD_NOT_CONFIRM, DELIVERED_UNKNOWN, NOT_DELIVERED } from "../protocol/router";
-import { computerName, connectionNotice, errorText, resultText, statusText } from "./common";
+import { prepareImage } from "./attachImage";
+import { accountBadge, computerName, connectionNotice, errorText, resultText, statusText, uploadFailText } from "./common";
 import { h, setChildren } from "./dom";
 import { icon } from "./icons";
 import { renderMarkdown } from "./markdownDom";
@@ -70,7 +73,27 @@ const CONFIRM_MS = 3000;
 const BUBBLE_MS = 4000;
 const FADE_MS = 500;
 const MAX_ROWS = 6;
-const PROMPT_RESULTS = ["sent", "queued", "waiting", "blocked", "refused", "gone", "failed"];
+const PROMPT_RESULTS = ["sent", "queued", "waiting", "blocked", "refused", "gone", "failed", "missing"];
+/** The upload rate limit is per device, so one pacer serves every view of the page. */
+const uploadPacer = makePacer(
+  () => performance.now(),
+  (ms) => new Promise<void>((resolve) => setTimeout(resolve, ms)),
+);
+const sleepMs = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** A picture waiting in the composer. `uploadId` is kept across retries of this picture; `done` is set only by a `done` answer of this desktop. */
+interface Attachment {
+  blob: Blob;
+  url: string;
+  bytes: Uint8Array;
+  sha256: string;
+  uploadId: string | null;
+  done: Extract<UploadOutcome, { ok: true }> | null;
+  failed: boolean;
+  el: HTMLElement;
+  pctEl: HTMLElement;
+  xBtn: HTMLButtonElement;
+}
 const SETTLED_CODES: readonly string[] = [DELIVERED_UNKNOWN, NOT_DELIVERED, COULD_NOT_CONFIRM];
 
 export function detailView(ctx: Ctx, ref: PaneRef): View {
@@ -95,7 +118,10 @@ export function detailView(ctx: Ctx, ref: PaneRef): View {
   let bubbleOwned = false;
 
   const title = h("h1", { class: "topbar__title" });
-  const sub = h("span", { class: "topbar__sub" });
+  const subText = h("span", { class: "topbar__subtext" });
+  const acct = h("span", { class: "topbar__acct" });
+  const sub = h("span", { class: "topbar__sub" }, subText, acct);
+  let acctSig = "";
   const notice = h("p", { class: "notice", role: "status" });
   const gone = h("p", { class: "notice" }, t("detail.gone"));
   const screen = h("pre", { class: "screen", tabindex: "0", "aria-label": t("detail.screen") });
@@ -150,8 +176,18 @@ export function detailView(ctx: Ctx, ref: PaneRef): View {
     "aria-label": t("detail.prompt"),
   });
   const action = h("button", { class: "roundbtn", type: "button" });
-  const form = h("form", { class: "composer" }, textarea, action);
-  const foot = h("div", { class: "conv__foot" }, questionBox, bubble, form, accessLine, note);
+  const attachBtn = h("button", { class: "roundbtn roundbtn--ghost", type: "button", "aria-label": t("detail.attach") }, icon("attach"));
+  const fileInput = h("input", { type: "file", accept: "image/*", multiple: true, hidden: true, tabindex: "-1", "aria-hidden": "true" });
+  const form = h("form", { class: "composer" }, attachBtn, textarea, action, fileInput);
+  const strip = h("div", { class: "attach" });
+  strip.hidden = true;
+  const cancelBtn = h("button", { class: "attach__cancel", type: "button" }, t("up.cancel"));
+  cancelBtn.hidden = true;
+  const foot = h("div", { class: "conv__foot" }, questionBox, bubble, strip, form, accessLine, note);
+  const atts: Attachment[] = [];
+  let addsRunning = 0;
+  let uploading = false;
+  let cancelRequested = false;
 
   const el = h(
     "div",
@@ -208,7 +244,7 @@ export function detailView(ctx: Ctx, ref: PaneRef): View {
   const noteText = (): string => {
     if (startsWithBang(textarea.value)) return t("detail.bangWarn");
     if (message) return message;
-    if (textarea.value.trim() !== "" && shouldQueue(status())) return t("detail.queueNote");
+    if (textarea.value.trim() !== "" && atts.length === 0 && shouldQueue(status())) return t("detail.queueNote");
     return "";
   };
   function paintNote(): void {
@@ -230,8 +266,9 @@ export function detailView(ctx: Ctx, ref: PaneRef): View {
   };
 
   const paintAction = (): void => {
-    const mode = composerMode(textarea.value, status(), cap(), ready() && !busy);
+    const mode = composerMode(textarea.value, status(), cap(), ready() && !busy, atts.length > 0);
     const armed = mode === "stop" && confirming;
+    attachBtn.disabled = busy;
     action.disabled = mode === "disabled";
     action.className = `roundbtn${mode === "stop" ? " roundbtn--stop" : ""}${armed ? " is-armed" : ""}`;
     action.dataset.mode = mode;
@@ -535,7 +572,12 @@ export function detailView(ctx: Ctx, ref: PaneRef): View {
     title.textContent = p?.title || t("list.untitled");
     const name = remote ? computerName(desktopName(remote.state.session?.name, ctx.fleet.get(ref.desktopId)?.pairing.desktopName ?? "")) : "";
     const since = p && p.since_ms > 0 ? ` ${formatSince(p.since_ms, Date.now(), currentLang())}` : "";
-    sub.textContent = [`${statusText(status())}${since}`, name].filter((s) => s !== "").join(" · ");
+    subText.textContent = [`${statusText(status())}${since}`, name].filter((s) => s !== "").join(" · ");
+    const aSig = `${p?.account ?? ""}|${p?.accountColor ?? ""}`;
+    if (aSig !== acctSig) {
+      acctSig = aSig;
+      acct.replaceChildren(...(p ? [accountBadge(p)] : []).filter((b): b is HTMLElement => b !== null));
+    }
     const ph = t("detail.placeholder", { name: p?.kind || p?.title || t("list.untitled") });
     if (ph !== placeholder) {
       placeholder = ph;
@@ -552,6 +594,7 @@ export function detailView(ctx: Ctx, ref: PaneRef): View {
     form.hidden = !(access === "full" || access === null);
     accessLine.hidden = access === "full" || access === null;
     accessLine.textContent = access === "answer" ? t("detail.answerOnly") : access === "view" ? t("detail.viewOnly") : "";
+    paintAttach();
     paintAction();
     paintOptions();
     paintNote();
@@ -650,27 +693,168 @@ export function detailView(ctx: Ctx, ref: PaneRef): View {
     }
   };
 
+  function paintAttach(): void {
+    strip.hidden = atts.length === 0 || form.hidden;
+    strip.replaceChildren(...atts.map((a) => a.el), cancelBtn);
+    cancelBtn.hidden = !uploading;
+    for (const a of atts) {
+      a.xBtn.disabled = busy;
+      a.el.classList.toggle("is-failed", a.failed);
+      a.pctEl.hidden = !uploading || a.done !== null;
+    }
+  }
+
+  function dropAttachment(a: Attachment): void {
+    URL.revokeObjectURL(a.url);
+    atts.splice(atts.indexOf(a), 1);
+  }
+
+  function clearAttachments(): void {
+    for (const a of atts) URL.revokeObjectURL(a.url);
+    atts.length = 0;
+  }
+
+  /** Decodes, scales and shows the picked pictures; one that cannot be used gets a message and is not attached. */
+  async function addFiles(files: File[]): Promise<void> {
+    for (const f of files) {
+      if (destroyed) return;
+      if (atts.length + addsRunning >= MAX_PROMPT_IMAGES) {
+        say(t("detail.attachMax"));
+        break;
+      }
+      addsRunning++;
+      paintAction();
+      const p = await prepareImage(f);
+      addsRunning--;
+      if (destroyed) return;
+      if (!p.ok) {
+        say(t(p.why === "big" ? "detail.attachBig" : "detail.attachBad"));
+        continue;
+      }
+      const url = URL.createObjectURL(p.blob);
+      const pctEl = h("span", { class: "thumb__pct" });
+      pctEl.hidden = true;
+      const xBtn = h("button", { class: "thumb__x", type: "button", "aria-label": t("detail.attachRemove") }, icon("close"));
+      const a: Attachment = {
+        blob: p.blob,
+        url,
+        bytes: p.bytes,
+        sha256: p.sha256,
+        uploadId: null,
+        done: null,
+        failed: false,
+        el: h("div", { class: "thumb" }, h("img", { class: "thumb__img", alt: "", src: url }), pctEl, xBtn),
+        pctEl,
+        xBtn,
+      };
+      xBtn.addEventListener("click", () => {
+        if (busy) return;
+        dropAttachment(a);
+        paintAttach();
+        paintAction();
+        paintNote();
+      });
+      atts.push(a);
+      message = "";
+      paintAttach();
+    }
+    paintAction();
+    paintNote();
+  }
+
+  /**
+   * Uploads every picture that has no `done` answer of this desktop yet, one after the other.
+   * Returns the first failure (the prompt is then not sent), or null when all are done.
+   */
+  async function uploadAll(list: Attachment[], progress: (text: string) => void): Promise<Extract<UploadOutcome, { ok: false }> | null> {
+    if (!remote) return { ok: false, reason: "error", code: "no_session" };
+    uploading = true;
+    cancelRequested = false;
+    paintAttach();
+    const total = list.length;
+    try {
+      for (const [n, a] of list.entries()) {
+        if (a.done && a.uploadId) continue;
+        a.failed = false;
+        a.done = null;
+        // a retry of the same picture names the same id, so the desktop resumes from `next`
+        a.uploadId ??= newUploadId();
+        const id = a.uploadId;
+        const out = await runUpload(
+          { id, bytes: a.bytes, sha256: a.sha256 },
+          {
+            request: (cmd) => remote.request(cmd),
+            pace: uploadPacer,
+            sleep: sleepMs,
+            cancelled: () => cancelRequested || destroyed,
+            onProgress: (sent, parts) => {
+              const pct = Math.floor((sent * 100) / parts);
+              a.pctEl.textContent = `${pct}%`;
+              progress(t("up.progress", { pct: Math.floor((n * 100 + pct) / total) }));
+            },
+          },
+        );
+        if (!out.ok) {
+          if (!keepIdAfter(out)) a.uploadId = null;
+          a.failed = out.reason !== "cancelled";
+          return out;
+        }
+        a.done = out;
+      }
+      return null;
+    } finally {
+      uploading = false;
+      paintAttach();
+    }
+  }
+
   const send = (): void => {
     const text = textarea.value;
-    if (!text.trim() || !remote || composerMode(text, status(), cap(), ready() && !busy) !== "send") return;
+    const images = atts.slice();
+    const hasImages = images.length > 0;
+    if ((!text.trim() && !hasImages) || addsRunning > 0 || !remote || composerMode(text, status(), cap(), ready() && !busy, hasImages) !== "send") return;
     const queue = shouldQueue(status());
-    showBubble(text, t("res.sending"));
+    showBubble(text || t("detail.attach"), t("res.sending"));
     void act(async (progress) => {
-      const r = await remote.request(
-        { op: "prompt", pane: paneId, text, queue },
-        {
-          onUnconfirmed: () => progress(t("res.unconfirmed")),
-          onLate: (l) => report(resultText(l, l.ok ? parseResultData(l.data, PROMPT_RESULTS) : null), true),
-        },
-      );
+      if (hasImages) {
+        const fail = await uploadAll(images, progress);
+        if (fail) return uploadFailText(fail);
+        if (!images.every((a) => a.done !== null && a.uploadId !== null)) return t("res.failed");
+      }
+      const ids = images.flatMap((a) => (a.uploadId ? [a.uploadId] : []));
+      const r = await remote.request(promptCmd(paneId, text, queue, ids), {
+        onUnconfirmed: () => progress(t("res.unconfirmed")),
+        onLate: (l) => report(resultText(l, l.ok ? parseResultData(l.data, PROMPT_RESULTS) : null), true),
+      });
       const result = r.ok ? parseResultData(r.data, PROMPT_RESULTS) : null;
-      if (promptConsumed(r, result)) {
+      const fate = afterPrompt(r, result);
+      if (fate.ids === "forget") {
+        // an upload id is single use: the next send uploads the pictures again
+        for (const a of images) {
+          a.uploadId = null;
+          a.done = null;
+        }
+      }
+      if (fate.consumed) {
         textarea.value = "";
         grow();
+        clearAttachments();
       }
       return resultText(r, result);
     }, true).then(kickChat);
   };
+
+  attachBtn.addEventListener("click", () => {
+    if (!busy) fileInput.click();
+  });
+  fileInput.addEventListener("change", () => {
+    const files = [...(fileInput.files ?? [])];
+    fileInput.value = "";
+    void addFiles(files);
+  });
+  cancelBtn.addEventListener("click", () => {
+    cancelRequested = true;
+  });
 
   /** The sent prompt shows up in the transcript a moment later: ask a few times, soon. */
   function kickChat(): void {
@@ -751,6 +935,8 @@ export function detailView(ctx: Ctx, ref: PaneRef): View {
     el,
     destroy: () => {
       destroyed = true;
+      cancelRequested = true;
+      clearAttachments();
       pictures.dispose(); // closes the viewer, then the store revokes every object URL
       pictureStore.dispose();
       unsub();

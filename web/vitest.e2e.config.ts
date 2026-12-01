@@ -4,7 +4,7 @@ import { defineConfig } from "vitest/config";
 // `pnpm test` (vite.config.ts) never picks them up.
 export default defineConfig({
   test: {
-    include: ["scripts/e2e-device.ts", "scripts/e2e-fleet.ts"],
+    include: ["scripts/e2e-device.ts", "scripts/e2e-fleet.ts", "scripts/e2e-upload.ts"],
     environment: "node",
     testTimeout: 150000,
     hookTimeout: 30000,

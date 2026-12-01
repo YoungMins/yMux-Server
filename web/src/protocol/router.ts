@@ -29,7 +29,12 @@ export const DELIVERED_UNKNOWN = "delivered_unknown";
 export const NOT_DELIVERED = "not_delivered";
 export const COULD_NOT_CONFIRM = "could_not_confirm";
 
-const isRead = (cmd: Cmd): boolean => cmd.op === "list" || cmd.op === "peek" || cmd.op === "chat" || cmd.op === "image";
+/**
+ * Idempotent commands: asked again in a new session, never reported as "delivered, result unknown".
+ * `upload` counts: its staging survives a session reopen and a repeated part changes nothing.
+ */
+const isRead = (cmd: Cmd): boolean =>
+  cmd.op === "list" || cmd.op === "peek" || cmd.op === "chat" || cmd.op === "image" || cmd.op === "upload";
 
 export interface RouterDeps {
   send: (frame: string) => void;

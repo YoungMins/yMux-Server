@@ -1,8 +1,9 @@
 import { currentLang, t, type Key } from "../i18n";
 import { needsInstallHint } from "../device/env";
 import { isOnline, type Remote } from "../net/remote";
-import type { PaneStatus, ReplyResult } from "../protocol/messages";
+import type { Pane, PaneStatus, ReplyResult } from "../protocol/messages";
 import { COULD_NOT_CONFIRM, DELIVERED_UNKNOWN, NOT_DELIVERED } from "../protocol/router";
+import type { UploadFailReason } from "../model/upload";
 import { h } from "./dom";
 
 /**
@@ -15,6 +16,18 @@ export function statusDot(status: PaneStatus): HTMLElement {
 }
 
 export const statusText = (status: PaneStatus): string => t(`status.${status}` as Key);
+
+/**
+ * The account the pane's agent runs under: a small badge with the name and, when the desktop sent a
+ * valid colour, a dot in it. Text via a text node; the colour is the parser-validated `#rrggbb`,
+ * set through the style object (the CSP blocks style attributes, not this). Null when none.
+ */
+export function accountBadge(p: Pick<Pane, "account" | "accountColor">): HTMLElement | null {
+  if (!p.account) return null;
+  const dot = h("span", { class: "acct__dot", "aria-hidden": "true" });
+  if (p.accountColor) dot.style.backgroundColor = p.accountColor;
+  return h("span", { class: "acct", title: p.account }, dot, h("span", { class: "acct__name" }, p.account));
+}
 
 /** The name to show for a computer: what it told us, else what was stored, else a plain word. */
 export const computerName = (name: string): string => name || t("desktop.unnamed");
@@ -95,7 +108,30 @@ const RESULT_KEY: Record<string, Key> = {
   gone: "res.gone",
   failed: "res.failed",
   stale: "res.stale",
+  missing: "res.missing",
 };
+
+/** A plain-words line for a picture upload that stopped; the prompt was not sent. */
+export function uploadFailText(f: { reason: UploadFailReason; code?: string }): string {
+  switch (f.reason) {
+    case "off":
+      return t("up.off");
+    case "unsupported":
+      return t("up.old");
+    case "full":
+    case "busy":
+      return t("up.full");
+    case "invalid":
+    case "gone":
+      return t("up.invalid");
+    case "forbidden":
+      return t("err.forbidden");
+    case "cancelled":
+      return t("up.cancelled");
+    default:
+      return errorText(f.code ?? "failed");
+  }
+}
 
 export function resultText(r: ReplyResult, result: string | null): string {
   if (!r.ok) return errorText(r.code);

@@ -5,7 +5,7 @@ import { collapseKey, groupPanes, parseCollapsed, serializeCollapsed, summaryPar
 import { comparePanes, formatSince } from "../model/panes";
 import { paneHash, paneKey } from "../model/route";
 import type { Pane } from "../protocol/messages";
-import { connectionNotice, computerName, installHint, offlineSinceText, onlineText, statusDot, statusText } from "./common";
+import { accountBadge, connectionNotice, computerName, installHint, offlineSinceText, onlineText, statusDot, statusText } from "./common";
 import { h, setChildren } from "./dom";
 import { icon } from "./icons";
 import type { Ctx, View } from "./view";
@@ -70,14 +70,16 @@ export function listView(ctx: Ctx): ListView {
     const key = paneKey({ desktopId, pane: p.pane });
     // the computer's header (shown whenever `computer` is given) and the group header already say these
     const ctxt = subtitleContext({ ws: p.ws, computer, inGroup, computerHeader: computer !== null });
-    const sub = h("span", {
-      class: "row__sub",
+    const subText = h("span", {
+      class: "row__subtext",
       "data-sub": "",
       "data-ws": ctxt.ws,
       "data-computer": ctxt.computer ?? "",
       "data-status": statusText(p.status),
       "data-since": p.since_ms > 0 ? String(p.since_ms) : null,
     });
+    // status/time text first, then the account badge; the text gives way before the badge does
+    const sub = h("span", { class: "row__sub" }, subText, accountBadge(p));
     return h(
       "a",
       {

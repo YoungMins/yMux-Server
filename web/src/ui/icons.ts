@@ -2,7 +2,7 @@
 // that holds one carries the accessible name.
 const NS = "http://www.w3.org/2000/svg";
 
-export type IconName = "settings" | "back" | "send" | "stop" | "check";
+export type IconName = "settings" | "back" | "send" | "stop" | "check" | "attach" | "close";
 
 type Shape = [tag: "path" | "circle" | "rect" | "line", attrs: Record<string, string>];
 
@@ -20,6 +20,11 @@ const SHAPES: Record<IconName, Shape[]> = {
   ],
   stop: [["rect", { x: "7", y: "7", width: "10", height: "10", rx: "2", class: "i-solid" }]],
   check: [["path", { d: "M6 12.5l4 4 8-9" }]],
+  attach: [["path", { d: "M20 11.5l-7.8 7.8a4.5 4.5 0 01-6.4-6.4l8.2-8.2a3 3 0 014.3 4.3l-8.2 8.2a1.5 1.5 0 01-2.1-2.1l7.4-7.4" }]],
+  close: [
+    ["line", { x1: "7", y1: "7", x2: "17", y2: "17" }],
+    ["line", { x1: "17", y1: "7", x2: "7", y2: "17" }],
+  ],
 };
 
 export function icon(name: IconName): SVGElement {

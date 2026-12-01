@@ -281,6 +281,37 @@ describe("no automatic retry", () => {
     expect(await r).toEqual({ ok: true, data: { result: "gone" } });
   });
 
+  it("treats an upload part as idempotent: asked again in the new session, a prompt with images is not", async () => {
+    const { router, fire, sent } = setup();
+    router.setSession(ctx("S1"));
+    const part: Cmd = { op: "upload", upload: "u".repeat(22), idx: 0, size: 5, sha256: "A".repeat(43), data: "AAAA" };
+    const up = router.request(part);
+    const pr = router.request({ ...PROMPT, images: ["u".repeat(22)] });
+    await flush();
+    fire(CLIENT_TIMEOUT_MS);
+    fire(CLIENT_TIMEOUT_MS);
+    router.setSession(ctx("S2"), prev("S1", 2));
+    await flush();
+    expect(sent("upload").map((x) => [x.session, x.seq])).toEqual([
+      ["S1", 1],
+      ["S2", 1],
+    ]);
+    expect(sent("prompt")).toHaveLength(1);
+    expect(router.handleReply(1, { ok: true, data: { result: "more", next: 0 } })).toBe(true);
+    expect(await up).toEqual({ ok: true, data: { result: "more", next: 0 } });
+    expect(await pr).toEqual({ ok: false, code: DELIVERED_UNKNOWN });
+  });
+
+  it("an upload that timed out in the same session ends as a plain timeout, never delivered-unknown", async () => {
+    const { router, fire, fireAll } = setup();
+    router.setSession(ctx("S1"));
+    const up = router.request({ op: "upload", upload: "u".repeat(22), idx: 0, size: 5, sha256: "A".repeat(43), data: "AAAA" });
+    await flush();
+    fire(CLIENT_TIMEOUT_MS);
+    fireAll(CONFIRM_MS);
+    expect(await up).toEqual({ ok: false, code: "timeout" });
+  });
+
   it("asks a read again only once", async () => {
     const { router, fire, sent } = setup();
     router.setSession(ctx("S1"));

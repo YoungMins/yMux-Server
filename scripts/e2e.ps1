@@ -2,7 +2,7 @@
 # (#[ignore]d tests in the ymux repo) and the real PWA protocol code (web/scripts/e2e-*.ts), all on
 # loopback with a temp data dir. Exits non-zero on any failure. Nothing is committed.
 #
-# Two scenarios, each against a fresh server:
+# Three scenarios, each against a fresh server (the third is below the other two):
 #   1. one desktop, one device: pairing (link key, equal check numbers), sessions, every command, every
 #      rejection path of PROTOCOL.md, reconnect, capability change, removal; exact counts of what
 #      reached the desktop's page.
@@ -10,11 +10,15 @@
 #      isolation of lists and commands, wrong-key / wrong-desktop frames, one desktop stopped while
 #      the other keeps answering, removal of one pairing.
 #
-#   pwsh scripts\e2e.ps1 [-Ymux ..\ymux] [-Keep] [-Only single|fleet]
+#   3. one desktop with picture uploads on, one prompt device: `upload` in 32 KiB parts of a real JPEG
+#      (duplicate part, resume after a session reopen), `prompt` with `images` (the page gets stripped
+#      files in the paste-images folder; reuse is `missing`), `off`, `forbidden` for view / respond.
+#
+#   pwsh scripts\e2e.ps1 [-Ymux ..\ymux] [-Keep] [-Only single|fleet|upload]
 param(
     [string]$Ymux = '..\ymux',
     [switch]$Keep,
-    [ValidateSet('both', 'single', 'fleet')][string]$Only = 'both'
+    [ValidateSet('both', 'single', 'fleet', 'upload')][string]$Only = 'both'
 )
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
@@ -158,6 +162,20 @@ try {
         Wait-All @($da, $db, $dev) 4
         Get-Content "$d\device.log" | Select-Object -Last 8
         Write-Host '== [fleet] passed'
+        Stop-Tree $srv.Proc
+    }
+
+    if ($Only -in 'both', 'upload') {
+        $d = "$tmp\upload"; New-Item -ItemType Directory -Path $d | Out-Null
+        $srv = Start-Server $d 'upload'
+        $img = Join-Path $ymuxDir 'src-tauri\src\remote\fixtures_upload\canvas_edge.jpg'
+        if (-not (Test-Path $img)) { throw "missing $img" }
+        Write-Host '== [upload] one prompt desktop (accept_images on) + one device uploading a real JPEG'
+        $desk = Start-Desktop $srv "$d\rv" "$d\desktop" 'remote::runtime::e2e::live_upload_pictures_for_a_prompt' $null
+        $dev = Start-Device $srv 'scripts/e2e-upload.ts' @{ E2E_DIR = "$d\rv"; E2E_IMAGE = $img } "$d\device"
+        Wait-All @($desk, $dev) 4
+        Get-Content "$d\device.log" | Select-Object -Last 8
+        Write-Host '== [upload] passed'
         Stop-Tree $srv.Proc
     }
 }

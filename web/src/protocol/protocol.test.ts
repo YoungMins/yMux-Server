@@ -332,6 +332,35 @@ describe("parsers on hostile input", () => {
       { pane: "01234567-89ab-4cde-8f01-23456789abce", ws: "", title: "", kind: "", status: "none", since_ms: 0, queued: 0 },
     ]);
   });
+  it("panes: account is cleaned and clipped, the colour kept only when valid", () => {
+    const base = { pane: PANE, ws: "w", title: "t", kind: "claude", status: "idle", since_ms: 0, queued: 0 };
+    const [a, b, c, d, e, f, g] = (
+      parseBody(
+        JSON.stringify({
+          k: "panes",
+          panes: [
+            { ...base, account: "Work", account_color: "#E5873b" },
+            { ...base, pane: "01234567-89ab-4cde-8f01-23456789abc1", account: "Pe\u0007rs‮onal", account_color: "red" },
+            { ...base, pane: "01234567-89ab-4cde-8f01-23456789abc2", account: "x".repeat(500), account_color: "#12345" },
+            { ...base, pane: "01234567-89ab-4cde-8f01-23456789abc3", account: "ok", account_color: "#12345g" },
+            { ...base, pane: "01234567-89ab-4cde-8f01-23456789abc4", account: "", account_color: "#112233" },
+            { ...base, pane: "01234567-89ab-4cde-8f01-23456789abc5", account: 5, account_color: 5 },
+            { ...base, pane: "01234567-89ab-4cde-8f01-23456789abc6" },
+          ],
+        }),
+      ) as unknown as { panes: Array<Record<string, unknown>> }
+    ).panes;
+    expect([a.account, a.accountColor]).toEqual(["Work", "#E5873b"]);
+    expect(b.account).toBe("Personal");
+    expect(b.accountColor).toBeUndefined();
+    expect((c.account as string).length).toBe(120);
+    expect(c.accountColor).toBeUndefined();
+    expect(d.accountColor).toBeUndefined();
+    for (const x of [e, f, g]) {
+      expect("account" in x).toBe(false);
+      expect("accountColor" in x).toBe(false);
+    }
+  });
   it("peek: filters bad menu entries and non-string lines, clips", () => {
     const p = parsePeekData({
       lines: ["a", 5, null, "b".repeat(5000)],
