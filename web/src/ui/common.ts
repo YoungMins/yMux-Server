@@ -109,6 +109,10 @@ const RESULT_KEY: Record<string, Key> = {
   failed: "res.failed",
   stale: "res.stale",
   missing: "res.missing",
+  started: "res.linkStarted",
+  stopped: "res.linkStopped",
+  none: "res.linkNone",
+  busy: "res.linkBusy",
 };
 
 /** A plain-words line for a picture upload that stopped; the prompt was not sent. */

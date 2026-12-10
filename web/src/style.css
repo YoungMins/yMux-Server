@@ -1286,6 +1286,18 @@ a {
   display: none;
 }
 
+.linkbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 0 8px 8px;
+}
+
+.linkbar[hidden],
+.linkbar .btn[hidden] {
+  display: none;
+}
+
 .noteline {
   padding: 0 8px;
   color: var(--muted);

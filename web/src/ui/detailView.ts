@@ -1,5 +1,6 @@
 import { currentLang, t } from "../i18n";
 import { composerAccess, composerMode, growLayout, reportTarget, shouldQueue } from "../model/chat";
+import { linkButtons } from "../model/links";
 import { afterPrompt, keepIdAfter, makePacer, newUploadId, promptCmd, runUpload, type UploadOutcome } from "../model/upload";
 import {
   applyPage,
@@ -32,6 +33,7 @@ import { paneKey, type PaneRef } from "../model/route";
 import { isOnline } from "../net/remote";
 import {
   capAllows,
+  LINK_RESULTS,
   MAX_PROMPT_IMAGES,
   parseChatData,
   parsePeekData,
@@ -57,6 +59,8 @@ type Pref = "conversation" | "screen";
 const noChat: NoChat = new Map();
 /** The same for `image`: desktops that answered `unknown_op`, per session. */
 const noImage: NoChat = new Map();
+/** The same for `link`: desktops that answered `unknown_op`, per session. */
+const noLink: NoChat = new Map();
 /** The Conversation / Screen choice per pane, for the page session. */
 const viewPref = new Map<string, Pref>();
 /** After a prompt is sent, ask for the conversation again at these delays (ms). */
@@ -183,7 +187,11 @@ export function detailView(ctx: Ctx, ref: PaneRef): View {
   strip.hidden = true;
   const cancelBtn = h("button", { class: "attach__cancel", type: "button" }, t("up.cancel"));
   cancelBtn.hidden = true;
-  const foot = h("div", { class: "conv__foot" }, questionBox, bubble, strip, form, accessLine, note);
+  const startLinkBtn = h("button", { class: "btn btn--quiet", type: "button" }, t("detail.linkStart"));
+  const stopLinkBtn = h("button", { class: "btn btn--quiet", type: "button" }, t("detail.linkStop"));
+  const linkbar = h("div", { class: "linkbar" }, startLinkBtn, stopLinkBtn);
+  linkbar.hidden = true;
+  const foot = h("div", { class: "conv__foot" }, questionBox, bubble, strip, linkbar, form, accessLine, note);
   const atts: Attachment[] = [];
   let addsRunning = 0;
   let uploading = false;
@@ -596,6 +604,7 @@ export function detailView(ctx: Ctx, ref: PaneRef): View {
     accessLine.textContent = access === "answer" ? t("detail.answerOnly") : access === "view" ? t("detail.viewOnly") : "";
     paintAttach();
     paintAction();
+    paintLinks();
     paintOptions();
     paintNote();
   };
@@ -869,6 +878,46 @@ export function detailView(ctx: Ctx, ref: PaneRef): View {
     }
   }
 
+  function paintLinks(): void {
+    const b = linkButtons({
+      pane: pane(),
+      cap: cap(),
+      ready: ready(),
+      busy,
+      text: textarea.value,
+      unsupported: noChatNow(noLink, ref.desktopId, remote?.sessionId ?? null),
+    });
+    startLinkBtn.hidden = b.start === "hidden";
+    startLinkBtn.disabled = b.start === "disabled";
+    stopLinkBtn.hidden = b.stop === "hidden";
+    stopLinkBtn.disabled = b.stop === "disabled";
+    linkbar.hidden = startLinkBtn.hidden && stopLinkBtn.hidden || form.hidden;
+  }
+
+  const link = (action: "start" | "stop"): void => {
+    if (!remote) return;
+    const text = textarea.value;
+    if (action === "start" && (!text.trim() || startsWithBang(text))) return;
+    const cmd = action === "start" ? ({ op: "link", pane: paneId, action, text } as const) : ({ op: "link", pane: paneId, action } as const);
+    void act(async (progress) => {
+      const parse = (r: ReplyResult): string => {
+        if (!r.ok && r.code === "unknown_op") {
+          markNoChat(noLink, ref.desktopId, remote.sessionId);
+          return t("detail.linkTooOld");
+        }
+        return resultText(r, r.ok ? parseResultData(r.data, LINK_RESULTS) : null);
+      };
+      const r = await remote.request(cmd, { onUnconfirmed: () => progress(t("res.unconfirmed")), onLate: (l) => report(parse(l), true) });
+      if (r.ok && action === "start" && parseResultData(r.data, LINK_RESULTS) === "started") {
+        textarea.value = "";
+        grow();
+      }
+      return parse(r);
+    });
+  };
+  startLinkBtn.addEventListener("click", () => link("start"));
+  stopLinkBtn.addEventListener("click", () => link("stop"));
+
   const stop = (): void => {
     if (!remote) return;
     if (!confirming) {
@@ -907,6 +956,7 @@ export function detailView(ctx: Ctx, ref: PaneRef): View {
     message = "";
     grow();
     paintAction();
+    paintLinks();
     paintNote();
   });
 
