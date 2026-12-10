@@ -891,7 +891,7 @@ export function detailView(ctx: Ctx, ref: PaneRef): View {
     startLinkBtn.disabled = b.start === "disabled";
     stopLinkBtn.hidden = b.stop === "hidden";
     stopLinkBtn.disabled = b.stop === "disabled";
-    linkbar.hidden = startLinkBtn.hidden && stopLinkBtn.hidden || form.hidden;
+    linkbar.hidden = startLinkBtn.hidden && stopLinkBtn.hidden;
   }
 
   const link = (action: "start" | "stop"): void => {

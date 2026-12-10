@@ -28,4 +28,10 @@ describe("linkButtons", () => {
     expect(linkButtons({ ...on, busy: true }).stop).toBe("disabled");
     expect(linkButtons(base).stop).toBe("hidden");
   });
+  it("a respond-only device sees Stop (not Start) for a running chain; view-only sees neither", () => {
+    const on = { ...base, pane: { ...P, links: { out: 1, active: true } } };
+    expect(linkButtons({ ...on, cap: "respond" })).toEqual({ start: "hidden", stop: "enabled" });
+    expect(linkButtons({ ...on, cap: "view" })).toEqual({ start: "hidden", stop: "hidden" });
+    expect(linkButtons({ ...base, cap: "view" })).toEqual({ start: "hidden", stop: "hidden" });
+  });
 });
