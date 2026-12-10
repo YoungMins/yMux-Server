@@ -232,6 +232,13 @@ metadata such as the location and types the saved path into the prompt. This is 
 switched on in yMux's settings; it needs yMux 0.20.0 or later. The agent list also shows which
 account each pane runs under.
 
+### Agent links
+
+The protocol knows the `link` op (PROTOCOL.md 5.2): a device can start a link conversation from a pane
+(prompt permission) or stop it (respond permission), and each pane in the list may report its link state.
+It needs a yMux that knows the op; an older one answers `unknown_op`. Like `prompt`, a `link` command
+whose outcome is unknown is never sent again automatically.
+
 ### Several computers
 
 To follow more than one computer from one phone, connect each yMux to the same server with the
@@ -256,7 +263,7 @@ one section per computer, and removing a computer in the app's Settings deletes 
   sealed (AES-256-GCM) with a key only the desktop and that one device hold.
 - It **can** delay a command by up to 30 s (less once the phone opens a new session) or withhold
   it, and show the phone a list or screen up to about 40 s old (30 s of body age plus up to 10 s
-  of clock-offset error); a delayed `prompt` or `interrupt` still runs if the pane still has an
+  of clock-offset error); a delayed `prompt`, `interrupt` or `link` still runs if the pane still has an
   agent, and the phone then reports it as delivered, not failed. If the phone page is closed or
   reloaded while a command is in flight, the phone has no record of it and the relay may still
   deliver it within 30 s.

@@ -59,6 +59,7 @@ function setup() {
 
 const INTERRUPT: Cmd = { op: "interrupt", pane: PANE };
 const PROMPT: Cmd = { op: "prompt", pane: PANE, text: "go", queue: false };
+const LINK: Cmd = { op: "link", pane: PANE, action: "stop" };
 const prev = (session: string, seq: number): Prev => ({ session, seq });
 
 describe("unknown outcomes: each trigger", () => {
@@ -235,16 +236,18 @@ describe("no automatic retry", () => {
       const w1 = router.request(PROMPT);
       const w2 = router.request(INTERRUPT);
       const w3 = router.request({ op: "answer", pane: PANE, n: 1, label: "Yes", menu_id: "m1" });
+      const w4 = router.request(LINK);
       await flush();
       router.markUnknown();
       router.setSession(ctx("S2"), p);
       await flush();
       fireAll(CONFIRM_MS);
-      await Promise.all([w1, w2, w3]);
+      await Promise.all([w1, w2, w3, w4]);
       await flush();
       expect(sent("prompt"), JSON.stringify(p)).toHaveLength(1);
       expect(sent("interrupt")).toHaveLength(1);
       expect(sent("answer")).toHaveLength(1);
+      expect(sent("link")).toHaveLength(1);
       expect(sent().every((x) => x.session === "S1")).toBe(true);
     }
   });
@@ -366,7 +369,7 @@ describe("consecutive seqs and the desktop's timeout reply", () => {
     expect(seqs).toEqual([1, 2]);
   });
 
-  it.each(["answer", "interrupt", "prompt"] as const)(
+  it.each(["answer", "interrupt", "prompt", "link"] as const)(
     "a timeout reply to %s means delivered, result unknown (never auto-retried)",
     async (op) => {
       const { router, sent } = setup();
@@ -376,7 +379,9 @@ describe("consecutive seqs and the desktop's timeout reply", () => {
           ? { op: "answer", pane: PANE, n: 1, label: "Yes", menu_id: "m" }
           : op === "interrupt"
             ? INTERRUPT
-            : PROMPT;
+            : op === "link"
+              ? LINK
+              : PROMPT;
       const p = router.request(cmd);
       await flush();
       expect(router.handleReply(1, { ok: false, code: "timeout" })).toBe(true);

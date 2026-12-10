@@ -35,6 +35,8 @@ export interface Pane {
   account?: string;
   /** "#rrggbb" of that account; absent when none or not a valid colour. */
   accountColor?: string;
+  /** Link conversations the pane is part of (PROTOCOL.md 5.2); absent from an older desktop. */
+  links?: { out: number; active: boolean };
 }
 export interface MenuOption {
   n: number;
@@ -89,9 +91,14 @@ export type Cmd =
   | { op: "answer"; pane: string; n: number; label: string; menu_id: string }
   | { op: "interrupt"; pane: string }
   | { op: "prompt"; pane: string; text: string; queue: boolean; images?: string[] }
+  | { op: "link"; pane: string; action: "start"; text: string }
+  | { op: "link"; pane: string; action: "stop" }
   | { op: "upload"; upload: string; idx: number; size: number; sha256: string; data: string };
 
 /** Pictures attached to a prompt (PROTOCOL.md 5.2, `upload`): parts, limits and ids. */
+/** Results of the `link` op (PROTOCOL.md 5.2). */
+export const LINK_RESULTS = ["started", "stopped", "none", "busy", "gone", "failed", "refused"] as const;
+
 export const UPLOAD_PART_BYTES = 32768;
 export const MAX_UPLOAD_BYTES = 8 * 1024 * 1024;
 export const MAX_UPLOAD_PARTS = MAX_UPLOAD_BYTES / UPLOAD_PART_BYTES;
@@ -250,6 +257,10 @@ export function parsePane(v: unknown): Pane | null {
   if (account) {
     pane.account = account;
     if (typeof r.account_color === "string" && COLOR_RE.test(r.account_color)) pane.accountColor = r.account_color;
+  }
+  const links = asRec(r.links);
+  if (links && typeof links.out === "number" && Number.isSafeInteger(links.out) && links.out >= 0 && typeof links.active === "boolean") {
+    pane.links = { out: Math.min(links.out, 999), active: links.active };
   }
   return pane;
 }
@@ -534,6 +545,15 @@ export function validateCmd(cmd: Cmd): string | null {
         ? null
         : "bad_request";
     }
+    case "link":
+      if (!isUuid(cmd.pane)) return "bad_request";
+      if (cmd.action === "stop") return "text" in cmd ? "bad_request" : null;
+      return cmd.action === "start" &&
+        typeof cmd.text === "string" &&
+        cmd.text.trim().length >= 1 &&
+        cmd.text.length <= MAX_PROMPT_CHARS
+        ? null
+        : "bad_request";
     case "upload":
       return typeof cmd.upload === "string" &&
         UPLOAD_ID_RE.test(cmd.upload) &&

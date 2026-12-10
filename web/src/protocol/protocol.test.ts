@@ -441,3 +441,25 @@ describe("backoff", () => {
     expect(backoffDelay(-4, () => 0.5)).toBe(1000);
   });
 });
+
+describe("link op", () => {
+  it("validates link commands", () => {
+    expect(validateCmd({ op: "link", pane: PANE, action: "start", text: "plan" })).toBeNull();
+    expect(validateCmd({ op: "link", pane: PANE, action: "stop" })).toBeNull();
+    expect(validateCmd({ op: "link", pane: PANE, action: "start", text: "  " })).toBe("bad_request");
+    expect(validateCmd({ op: "link", pane: PANE, action: "start", text: "x".repeat(16001) })).toBe("bad_request");
+    expect(validateCmd({ op: "link", pane: "x", action: "stop" })).toBe("bad_request");
+    expect(validateCmd({ op: "link", pane: PANE, action: "stop", text: "hi" } as never)).toBe("bad_request");
+    expect(validateCmd({ op: "link", pane: PANE, action: "stop_all" } as never)).toBe("bad_request");
+  });
+
+  it("keeps pane links only when well-formed", () => {
+    const p = { pane: PANE, ws: "w", title: "t", kind: "claude", status: "idle", since_ms: 0, queued: 0 };
+    expect(parsePane({ ...p, links: { out: 2, active: true } })?.links).toEqual({ out: 2, active: true });
+    expect(parsePane({ ...p, links: { out: "2", active: true } })?.links).toBeUndefined();
+    expect(parsePane({ ...p, links: { out: 1 } })?.links).toBeUndefined();
+    expect(parsePane({ ...p, links: { out: -1, active: false } })?.links).toBeUndefined();
+    expect(parsePane({ ...p, links: { out: 5000, active: false } })?.links).toEqual({ out: 999, active: false });
+    expect(parsePane(p)).not.toHaveProperty("links");
+  });
+});
