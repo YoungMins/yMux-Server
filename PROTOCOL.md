@@ -154,7 +154,7 @@ A failed check is answered `{"k":"reply","re":<seq or 0>,"ok":false,"code":"…"
 |---|---|---|---|
 | `list` | view | — | `{"panes":[Pane…]}` |
 | `peek` | view | `pane`, `lines` (1–200, default 80) | `{"lines":[…],"menu":[MenuOption…],"menu_id":"…","question":[…],"blocked":null\|"<kind>","status":"…"}` |
-| `chat` | view | `pane`; optionally `conv` with ONE of `after` or `before` (integers, 0 to 2^53-1) | `{"conv":"…","agent":"claude"\|"codex","items":[ChatItem…],"start":<int>,"end":<int>,"older":<bool>,"newer":<bool>}`, or `{"conv":""}` when the pane has no conversation to show |
+| `chat` | view | `pane`; optionally `conv` with ONE of `after` or `before` (integers, 0 to 2^53-1) | `{"conv":"…","agent":"claude"\|"codex"\|"agy","items":[ChatItem…],"start":<int>,"end":<int>,"older":<bool>,"newer":<bool>}`, or `{"conv":""}` when the pane has no conversation to show |
 | `image` | view | `pane`, `conv`, `id`, `part` (0 to 255) | `{"conv":"…","id":"…","type":"image/png"\|"image/jpeg"\|"image/gif"\|"image/webp","size":<bytes>,"part":<int>,"parts":<int>,"data":"<b64u of that part>"}`, or `{"result":"gone"}` |
 | `answer` | respond | `pane`, `n` (1–9), `label`, `menu_id` | `{"result":"sent"\|"stale"\|"gone"\|"failed"}` |
 | `interrupt` | respond | `pane` | `{"result":"sent"\|"gone"\|"failed"}` |
