@@ -214,7 +214,7 @@ pairing page on your own phone, never a number from the yMux window, a notificat
 
 ### Reading the conversation
 
-The detail screen of an agent shows its conversation (Claude Code, Codex) as chat bubbles with
+The detail screen of an agent shows its conversation (Claude Code, Codex, Antigravity CLI) as chat bubbles with
 rendered Markdown (tables, lists and code scroll or wrap to fit the phone), with a **Screen**
 toggle in the header for the raw terminal text. It needs a yMux that knows the `chat` op
 (PROTOCOL.md 5.2); an older yMux simply keeps showing the screen. The desktop reads the agent's own

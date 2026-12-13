@@ -410,7 +410,7 @@ describe("device against a real server and a real desktop", () => {
     expect(first, `a pane answers chat with a conversation (error codes seen: "${code}"; unknown_op means the desktop lacks chat)`).not.toBeNull();
     const page = first!;
     expect(page.conv).toMatch(/^[A-Za-z0-9_-]{1,32}$/);
-    expect(["claude", "codex"]).toContain(page.agent);
+    expect(["claude", "codex", "agy"]).toContain(page.agent);
     expect(page.items.length, "the newest page has items").toBeGreaterThan(0);
     expect(page.items.length).toBeLessThanOrEqual(40);
     expect(page.start).toBeLessThanOrEqual(page.end);

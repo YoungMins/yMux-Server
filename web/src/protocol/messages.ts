@@ -75,7 +75,7 @@ export interface ChatItem {
 /** One `chat` reply. `conv === ""` is the empty form (no conversation to show). */
 export interface ChatPage {
   conv: string;
-  agent: "claude" | "codex" | "";
+  agent: "claude" | "codex" | "agy" | "";
   items: ChatItem[];
   start: number;
   end: number;
@@ -413,7 +413,7 @@ export function parseChatData(data: unknown): ChatPage | null {
   }
   return {
     conv: r.conv,
-    agent: r.agent === "claude" || r.agent === "codex" ? r.agent : "",
+    agent: r.agent === "claude" || r.agent === "codex" || r.agent === "agy" ? r.agent : "",
     items,
     start: r.start,
     end: r.end,

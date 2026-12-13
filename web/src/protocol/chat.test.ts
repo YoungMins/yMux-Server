@@ -109,6 +109,9 @@ describe("parseChatData", () => {
     expect(p.agent).toBe("");
     expect(p.items.map((i) => i.ts)).toEqual([0, 1700000000000]);
   });
+  it("accepts agy as an agent", () => {
+    expect(parseChatData(page({ agent: "agy", items: [item("1", "user", "a")] }))!.agent).toBe("agy");
+  });
   it("treats an empty conv with items as the empty form", () => {
     expect(parseChatData({ conv: "", items: [item("1", "user", "a")], start: 0, end: 1 })!.items).toEqual([]);
   });
