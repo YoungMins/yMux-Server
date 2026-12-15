@@ -232,6 +232,18 @@ metadata such as the location and types the saved path into the prompt. This is 
 switched on in yMux's settings; it needs yMux 0.20.0 or later. The agent list also shows which
 account each pane runs under.
 
+### Question forms and files
+
+When a pane shows an agent's question form (Claude Code's multi-question or multi-select prompt), the
+detail screen offers Back and Next buttons next to the options, using the `form` op (respond permission;
+`peek` reports `form` when the desktop offers a step). The final "Submit answers" stays a normal numbered option.
+
+With the prompt permission, a second button in the compose box attaches any file, videos included, up to 200 MiB
+and 4 per message. The page hashes the file in slices, sends it in 96 KiB parts with the `file` op (up to 3 in
+flight, with progress and cancel), and the desktop types the saved path into the prompt. It is off by default and
+switched on in yMux's settings ("files from devices"); the desktop refuses shortcuts, programs, installers and disk
+images, and marks what it saves as downloaded from the internet. Pictures (JPEG, PNG, HEIC, WebP) still take the
+picture path; videos and other files keep their metadata, location included. See PROTOCOL.md 5.2.
 ### Agent links
 
 The protocol knows the `link` op (PROTOCOL.md 5.2): a device can start a link conversation from a pane

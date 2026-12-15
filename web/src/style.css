@@ -1286,6 +1286,102 @@ a {
   display: none;
 }
 
+.formsteps {
+  display: flex;
+  gap: 8px;
+}
+
+.formstep {
+  flex: 1;
+  width: auto;
+  text-align: center;
+}
+
+.formhint {
+  margin: 0;
+  font-size: 0.85rem;
+}
+
+.fchip {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 8px;
+  max-width: 100%;
+  padding: 8px 36px 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--raised);
+  font-size: 0.85rem;
+}
+
+.fchip.is-failed {
+  border-color: var(--danger);
+}
+
+.fchip.is-done {
+  border-color: var(--accent);
+}
+
+.fchip__name {
+  overflow-wrap: anywhere;
+  font-weight: 600;
+}
+
+.fchip__size,
+.fchip__state {
+  color: var(--muted);
+}
+
+.fchip__state:empty {
+  display: none;
+}
+
+.fchip__x {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.fchip__x .icon {
+  width: 16px;
+  height: 16px;
+}
+
+.fchip__x:disabled {
+  display: none;
+}
+
+.fchip__bar {
+  flex-basis: 100%;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--line);
+  overflow: hidden;
+}
+
+.fchip__bar[hidden] {
+  display: none;
+}
+
+.fchip__fill {
+  width: 0;
+  height: 100%;
+  background: var(--accent);
+  transition: width 0.2s linear;
+}
 .linkbar {
   display: flex;
   flex-wrap: wrap;

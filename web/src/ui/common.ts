@@ -3,6 +3,7 @@ import { needsInstallHint } from "../device/env";
 import { isOnline, type Remote } from "../net/remote";
 import type { Pane, PaneStatus, ReplyResult } from "../protocol/messages";
 import { COULD_NOT_CONFIRM, DELIVERED_UNKNOWN, NOT_DELIVERED } from "../protocol/router";
+import type { FileFailReason } from "../model/fileUpload";
 import type { UploadFailReason } from "../model/upload";
 import { h } from "./dom";
 
@@ -128,6 +129,30 @@ export function uploadFailText(f: { reason: UploadFailReason; code?: string }): 
     case "invalid":
     case "gone":
       return t("up.invalid");
+    case "forbidden":
+      return t("err.forbidden");
+    case "cancelled":
+      return t("up.cancelled");
+    default:
+      return errorText(f.code ?? "failed");
+  }
+}
+
+/** A plain-words line for a file upload that stopped; the prompt was not sent. */
+export function fileFailText(f: { reason: FileFailReason; code?: string }): string {
+  switch (f.reason) {
+    case "off":
+      return t("file.off");
+    case "unsupported":
+      return t("file.old");
+    case "full":
+    case "busy":
+      return t("file.full");
+    case "refused":
+      return t("file.refused");
+    case "invalid":
+    case "gone":
+      return t("file.invalid");
     case "forbidden":
       return t("err.forbidden");
     case "cancelled":

@@ -1,6 +1,9 @@
 import { currentLang, t } from "../i18n";
 import { composerAccess, composerMode, growLayout, reportTarget, shouldQueue } from "../model/chat";
 import { linkButtons } from "../model/links";
+import { clipMiddle, formatSize, isPicturePick } from "../model/fileChip";
+import { keepFileIdAfter, runFileUpload, type FileOutcome } from "../model/fileUpload";
+import { hashSliceable } from "../model/sha256";
 import { afterPrompt, keepIdAfter, makePacer, newUploadId, promptCmd, runUpload, type UploadOutcome } from "../model/upload";
 import {
   applyPage,
@@ -24,7 +27,7 @@ import {
 import { markNoChat, noChatNow, type NoChat } from "../model/chatSupport";
 import { afterOlderReply, afterOlderSoftFailure, decide, idle, sent, tap, throttleMs, type Sched } from "../model/chatSchedule";
 import { desktopName } from "../model/desktops";
-import { menuChoices, type Choice } from "../model/menu";
+import { formSteps, menuChoices, type Choice } from "../model/menu";
 import { formatSince } from "../model/panes";
 import { PictureStore } from "../model/pictureStore";
 import { scrollCorrection } from "../model/scrollKeep";
@@ -33,7 +36,9 @@ import { paneKey, type PaneRef } from "../model/route";
 import { isOnline } from "../net/remote";
 import {
   capAllows,
+  FILE_SIZE_MAX,
   LINK_RESULTS,
+  MAX_PROMPT_FILES,
   MAX_PROMPT_IMAGES,
   parseChatData,
   parsePeekData,
@@ -42,12 +47,13 @@ import {
   type Pane,
   type PaneStatus,
   type ChatItem,
+  type Cmd,
   type Peek,
   type ReplyResult,
 } from "../protocol/messages";
 import { COULD_NOT_CONFIRM, DELIVERED_UNKNOWN, NOT_DELIVERED } from "../protocol/router";
 import { prepareImage } from "./attachImage";
-import { accountBadge, computerName, connectionNotice, errorText, resultText, statusText, uploadFailText } from "./common";
+import { accountBadge, computerName, connectionNotice, errorText, fileFailText, resultText, statusText, uploadFailText } from "./common";
 import { h, setChildren } from "./dom";
 import { icon } from "./icons";
 import { renderMarkdown } from "./markdownDom";
@@ -61,6 +67,8 @@ const noChat: NoChat = new Map();
 const noImage: NoChat = new Map();
 /** The same for `link`: desktops that answered `unknown_op`, per session. */
 const noLink: NoChat = new Map();
+/** The same for `file`: desktops that answered `unknown_op`, per session. */
+const noFile: NoChat = new Map();
 /** The Conversation / Screen choice per pane, for the page session. */
 const viewPref = new Map<string, Pref>();
 /** After a prompt is sent, ask for the conversation again at these delays (ms). */
@@ -96,6 +104,22 @@ interface Attachment {
   failed: boolean;
   el: HTMLElement;
   pctEl: HTMLElement;
+  xBtn: HTMLButtonElement;
+}
+/** A file waiting in the composer. `fileId` is kept across retries of this file; `done` is set only by a `done` answer of this desktop. */
+interface FileAtt {
+  file: File;
+  name: string;
+  /** b64u SHA-256; null while the file is being read ("preparing"). */
+  sha256: string | null;
+  fileId: string | null;
+  done: Extract<FileOutcome, { ok: true }> | null;
+  failed: boolean;
+  dropped: boolean;
+  el: HTMLElement;
+  stateEl: HTMLElement;
+  fillEl: HTMLElement;
+  barEl: HTMLElement;
   xBtn: HTMLButtonElement;
 }
 const SETTLED_CODES: readonly string[] = [DELIVERED_UNKNOWN, NOT_DELIVERED, COULD_NOT_CONFIRM];
@@ -182,7 +206,10 @@ export function detailView(ctx: Ctx, ref: PaneRef): View {
   const action = h("button", { class: "roundbtn", type: "button" });
   const attachBtn = h("button", { class: "roundbtn roundbtn--ghost", type: "button", "aria-label": t("detail.attach") }, icon("attach"));
   const fileInput = h("input", { type: "file", accept: "image/*", multiple: true, hidden: true, tabindex: "-1", "aria-hidden": "true" });
-  const form = h("form", { class: "composer" }, attachBtn, textarea, action, fileInput);
+  const fileBtn = h("button", { class: "roundbtn roundbtn--ghost", type: "button", "aria-label": t("detail.attachFile") }, icon("file"));
+  // no `accept`: any file, videos included
+  const anyInput = h("input", { type: "file", multiple: true, hidden: true, tabindex: "-1", "aria-hidden": "true" });
+  const form = h("form", { class: "composer" }, attachBtn, fileBtn, textarea, action, fileInput, anyInput);
   const strip = h("div", { class: "attach" });
   strip.hidden = true;
   const cancelBtn = h("button", { class: "attach__cancel", type: "button" }, t("up.cancel"));
@@ -193,6 +220,7 @@ export function detailView(ctx: Ctx, ref: PaneRef): View {
   linkbar.hidden = true;
   const foot = h("div", { class: "conv__foot" }, questionBox, bubble, strip, linkbar, form, accessLine, note);
   const atts: Attachment[] = [];
+  const fileAtts: FileAtt[] = [];
   let addsRunning = 0;
   let uploading = false;
   let cancelRequested = false;
@@ -274,9 +302,11 @@ export function detailView(ctx: Ctx, ref: PaneRef): View {
   };
 
   const paintAction = (): void => {
-    const mode = composerMode(textarea.value, status(), cap(), ready() && !busy, atts.length > 0);
+    const mode = composerMode(textarea.value, status(), cap(), ready() && !busy, atts.length + fileAtts.length > 0);
     const armed = mode === "stop" && confirming;
     attachBtn.disabled = busy;
+    fileBtn.hidden = noChatNow(noFile, ref.desktopId, remote?.sessionId ?? null);
+    fileBtn.disabled = busy;
     action.disabled = mode === "disabled";
     action.className = `roundbtn${mode === "stop" ? " roundbtn--stop" : ""}${armed ? " is-armed" : ""}`;
     action.dataset.mode = mode;
@@ -291,7 +321,8 @@ export function detailView(ctx: Ctx, ref: PaneRef): View {
     const canRespond = capAllows(cap(), "respond");
     const choices = menuChoices(paneId, peek, canRespond, busy);
     // The signature includes the menu id: buttons are rebuilt (and rebound) whenever it changes.
-    const sig = JSON.stringify([choices.map((c) => c.option), peek?.menuId ?? "", canRespond, busy, peek?.question ?? []]);
+    const steps = formSteps(paneId, peek, canRespond, busy);
+    const sig = JSON.stringify([choices.map((c) => c.option), peek?.menuId ?? "", canRespond, busy, peek?.question ?? [], peek?.form ?? null]);
     if (sig === optionsSig) return;
     optionsSig = sig;
     const q = peek?.question ?? [];
@@ -316,8 +347,21 @@ export function detailView(ctx: Ctx, ref: PaneRef): View {
           c.note ? h("span", { class: "muted" }, t(c.note === "input" ? "detail.inputNote" : "detail.tooHighNote")) : null,
         );
       }),
+      ...(steps ? formStepsRow(steps) : []),
     );
     questionBox.hidden = q.length === 0 && choices.length === 0;
+  };
+
+  /** The hint and the Back / Next buttons under a question form (only when `peek` reported `form`). */
+  const formStepsRow = (s: NonNullable<ReturnType<typeof formSteps>>): HTMLElement[] => {
+    const out: HTMLElement[] = [];
+    if (s.hint) out.push(h("p", { class: "muted formhint" }, t(s.hint === "multi" ? "detail.formMulti" : "detail.formTextRow")));
+    const btn = (label: string, cmd: Cmd | null): HTMLElement | null =>
+      cmd ? h("button", { class: "optbtn formstep", type: "button", disabled: s.disabled, onclick: () => void formStep(cmd) }, label) : null;
+    const back = btn(`◀ ${t("detail.formBack")}`, s.back);
+    const next = btn(`${t("detail.formNext")} ▶`, s.next);
+    if (back || next) out.push(h("div", { class: "formsteps" }, ...(back ? [back] : []), ...(next ? [next] : [])));
+    return out;
   };
 
   const pref = (): Pref => viewPref.get(key) ?? "conversation";
@@ -674,6 +718,22 @@ export function detailView(ctx: Ctx, ref: PaneRef): View {
       return parse(r);
     });
 
+  const formStep = (cmd: Cmd): Promise<void> =>
+    act(async (progress) => {
+      if (!remote) return t("res.failed");
+      const parse = (r: ReplyResult): string => resultText(r, r.ok ? parseResultData(r.data, ["sent", "stale", "gone", "failed"]) : null);
+      const r = await remote.request(cmd, { onUnconfirmed: () => progress(t("res.unconfirmed")), onLate: (l) => report(parse(l), true) });
+      // the screen changes a moment after the key: look again soon
+      if (r.ok && parseResultData(r.data, ["sent"]) === "sent") {
+        const tm = setTimeout(() => {
+          kickTimers.delete(tm);
+          if (!destroyed) void pollPeek();
+        }, 300);
+        kickTimers.add(tm);
+      }
+      return parse(r);
+    });
+
   const showBubble = (text: string, state: string): void => {
     if (bubbleTimer) clearTimeout(bubbleTimer);
     if (fadeTimer) clearTimeout(fadeTimer);
@@ -703,13 +763,19 @@ export function detailView(ctx: Ctx, ref: PaneRef): View {
   };
 
   function paintAttach(): void {
-    strip.hidden = atts.length === 0 || form.hidden;
-    strip.replaceChildren(...atts.map((a) => a.el), cancelBtn);
+    strip.hidden = atts.length + fileAtts.length === 0 || form.hidden;
+    strip.replaceChildren(...atts.map((a) => a.el), ...fileAtts.map((a) => a.el), cancelBtn);
     cancelBtn.hidden = !uploading;
     for (const a of atts) {
       a.xBtn.disabled = busy;
       a.el.classList.toggle("is-failed", a.failed);
       a.pctEl.hidden = !uploading || a.done !== null;
+    }
+    for (const a of fileAtts) {
+      a.xBtn.disabled = busy;
+      a.el.classList.toggle("is-failed", a.failed);
+      a.el.classList.toggle("is-done", a.done !== null);
+      a.barEl.hidden = !uploading || a.done !== null || a.sha256 === null;
     }
   }
 
@@ -721,6 +787,96 @@ export function detailView(ctx: Ctx, ref: PaneRef): View {
   function clearAttachments(): void {
     for (const a of atts) URL.revokeObjectURL(a.url);
     atts.length = 0;
+    for (const a of fileAtts) a.dropped = true;
+    fileAtts.length = 0;
+  }
+
+  function dropFile(a: FileAtt): void {
+    a.dropped = true;
+    const i = fileAtts.indexOf(a);
+    if (i >= 0) fileAtts.splice(i, 1);
+  }
+
+  /** The picked files: pictures take the picture path, everything else is read (hashed) here and uploaded as a file on send. */
+  async function addPicked(picked: File[]): Promise<void> {
+    const pictures = picked.filter(isPicturePick);
+    if (pictures.length) await addFiles(pictures);
+    for (const f of picked) {
+      if (isPicturePick(f)) continue;
+      if (destroyed) return;
+      if (noChatNow(noFile, ref.desktopId, remote?.sessionId ?? null)) {
+        say(t("file.old"));
+        break;
+      }
+      if (fileAtts.length >= MAX_PROMPT_FILES) {
+        say(t("file.max"));
+        break;
+      }
+      if (f.size < 1) {
+        say(t("file.bad"));
+        continue;
+      }
+      if (f.size > FILE_SIZE_MAX) {
+        say(t("file.tooBig"));
+        continue;
+      }
+      const stateEl = h("span", { class: "fchip__state" }, t("file.preparing", { name: "" }).replace(/\s*…$/, "…"));
+      const fillEl = h("div", { class: "fchip__fill" });
+      const barEl = h("div", { class: "fchip__bar", role: "presentation" }, fillEl);
+      barEl.hidden = true;
+      const xBtn = h("button", { class: "fchip__x", type: "button", "aria-label": t("file.remove") }, icon("close"));
+      const a: FileAtt = {
+        file: f,
+        name: f.name,
+        sha256: null,
+        fileId: null,
+        done: null,
+        failed: false,
+        dropped: false,
+        el: h("div", { class: "fchip" }, h("span", { class: "fchip__name", title: f.name }, clipMiddle(f.name)), h("span", { class: "fchip__size" }, formatSize(f.size)), stateEl, xBtn, barEl),
+        stateEl,
+        fillEl,
+        barEl,
+        xBtn,
+      };
+      xBtn.addEventListener("click", () => {
+        if (busy) return;
+        dropFile(a);
+        paintAttach();
+        paintAction();
+        paintNote();
+      });
+      fileAtts.push(a);
+      message = t("file.keepsMetadata");
+      addsRunning++;
+      paintAttach();
+      paintAction();
+      paintNote();
+      // read in 4 MiB slices (never the whole file at once); the hash must be known before part 0 goes out
+      stateEl.textContent = t("file.preparing", { name: clipMiddle(f.name, 20) });
+      let sha: string | null = null;
+      try {
+        sha = await hashSliceable(f, () => a.dropped || destroyed, (done, total) => {
+          stateEl.textContent = `${t("file.preparing", { name: clipMiddle(f.name, 20) })} ${Math.floor((done * 100) / total)}%`;
+        });
+      } catch {
+        sha = null;
+      }
+      addsRunning--;
+      if (destroyed) return;
+      if (sha === null) {
+        if (!a.dropped) {
+          dropFile(a);
+          say(t("file.bad"));
+        }
+      } else {
+        a.sha256 = sha;
+        stateEl.textContent = "";
+      }
+      paintAttach();
+      paintAction();
+      paintNote();
+    }
   }
 
   /** Decodes, scales and shows the picked pictures; one that cannot be used gets a message and is not attached. */
@@ -817,11 +973,72 @@ export function detailView(ctx: Ctx, ref: PaneRef): View {
     }
   }
 
+  /**
+   * Uploads every file that has no `done` answer of this desktop yet, one after the other.
+   * Returns the first failure (the prompt is then not sent), or null when all are done.
+   */
+  async function uploadFiles(list: FileAtt[], progress: (text: string) => void): Promise<Extract<FileOutcome, { ok: false }> | null> {
+    if (!remote) return { ok: false, reason: "error", code: "no_session" };
+    uploading = true;
+    cancelRequested = false;
+    paintAttach();
+    // a phone stops a page in the background: keep the screen on while a big file goes up
+    let lock: { release: () => Promise<void> } | null = null;
+    if (list.some((a) => a.file.size > 8 * 1024 * 1024) && "wakeLock" in navigator) {
+      try {
+        lock = await navigator.wakeLock.request("screen");
+      } catch {
+        lock = null;
+      }
+    }
+    try {
+      for (const [n, a] of list.entries()) {
+        if (a.done && a.fileId) continue;
+        if (a.sha256 === null) return { ok: false, reason: "error", code: "not_ready" };
+        a.failed = false;
+        a.done = null;
+        // a retry of the same file names the same id, so the desktop resumes from `next`
+        a.fileId ??= newUploadId();
+        const sha256 = a.sha256;
+        const out = await runFileUpload(
+          { id: a.fileId, file: a.file, name: a.name, sha256 },
+          {
+            request: (cmd) => remote.request(cmd),
+            pace: uploadPacer,
+            sleep: sleepMs,
+            cancelled: () => cancelRequested || destroyed,
+            onProgress: (sent, parts) => {
+              const pct = Math.floor((sent * 100) / parts);
+              a.fillEl.style.width = `${pct}%`;
+              a.stateEl.textContent = `${pct}%`;
+              progress(t("file.progress", { name: clipMiddle(a.name, 20), pct: Math.floor((n * 100 + pct) / list.length) }));
+            },
+          },
+        );
+        if (!out.ok) {
+          if (out.reason === "unsupported") markNoChat(noFile, ref.desktopId, remote.sessionId ?? null);
+          if (!keepFileIdAfter(out)) a.fileId = null;
+          a.failed = out.reason !== "cancelled";
+          return out;
+        }
+        a.done = out;
+        a.stateEl.textContent = "";
+      }
+      return null;
+    } finally {
+      uploading = false;
+      void lock?.release().catch(() => undefined);
+      paintAttach();
+    }
+  }
+
   const send = (): void => {
     const text = textarea.value;
     const images = atts.slice();
+    const files = fileAtts.slice();
     const hasImages = images.length > 0;
-    if ((!text.trim() && !hasImages) || addsRunning > 0 || !remote || composerMode(text, status(), cap(), ready() && !busy, hasImages) !== "send") return;
+    const hasAttach = hasImages || files.length > 0;
+    if ((!text.trim() && !hasAttach) || addsRunning > 0 || !remote || composerMode(text, status(), cap(), ready() && !busy, hasAttach) !== "send") return;
     const queue = shouldQueue(status());
     showBubble(text || t("detail.attach"), t("res.sending"));
     void act(async (progress) => {
@@ -830,17 +1047,27 @@ export function detailView(ctx: Ctx, ref: PaneRef): View {
         if (fail) return uploadFailText(fail);
         if (!images.every((a) => a.done !== null && a.uploadId !== null)) return t("res.failed");
       }
+      if (files.length > 0) {
+        const fail = await uploadFiles(files, progress);
+        if (fail) return fileFailText(fail);
+        if (!files.every((a) => a.done !== null && a.fileId !== null)) return t("res.failed");
+      }
       const ids = images.flatMap((a) => (a.uploadId ? [a.uploadId] : []));
-      const r = await remote.request(promptCmd(paneId, text, queue, ids), {
+      const fileIds = files.flatMap((a) => (a.fileId ? [a.fileId] : []));
+      const r = await remote.request(promptCmd(paneId, text, queue, ids, fileIds), {
         onUnconfirmed: () => progress(t("res.unconfirmed")),
         onLate: (l) => report(resultText(l, l.ok ? parseResultData(l.data, PROMPT_RESULTS) : null), true),
       });
       const result = r.ok ? parseResultData(r.data, PROMPT_RESULTS) : null;
       const fate = afterPrompt(r, result);
       if (fate.ids === "forget") {
-        // an upload id is single use: the next send uploads the pictures again
+        // an upload id is single use: the next send uploads the pictures and files again
         for (const a of images) {
           a.uploadId = null;
+          a.done = null;
+        }
+        for (const a of files) {
+          a.fileId = null;
           a.done = null;
         }
       }
@@ -855,6 +1082,14 @@ export function detailView(ctx: Ctx, ref: PaneRef): View {
 
   attachBtn.addEventListener("click", () => {
     if (!busy) fileInput.click();
+  });
+  fileBtn.addEventListener("click", () => {
+    if (!busy) anyInput.click();
+  });
+  anyInput.addEventListener("change", () => {
+    const picked = [...(anyInput.files ?? [])];
+    anyInput.value = "";
+    void addPicked(picked);
   });
   fileInput.addEventListener("change", () => {
     const files = [...(fileInput.files ?? [])];
