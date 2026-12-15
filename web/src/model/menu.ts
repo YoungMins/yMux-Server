@@ -1,6 +1,6 @@
 // Pure model of the answer buttons: each button carries the exact `answer` command built from
 // the peek response that rendered it, so a tap can never borrow the `menu_id` of a later peek.
-import { MAX_ANSWER_N, type Cmd, type MenuOption, type Peek } from "../protocol/messages";
+import { MAX_ANSWER_N, MAX_FILL_CHARS, capAllows, startsWithBang, type Cap, type Cmd, type MenuOption, type Peek } from "../protocol/messages";
 
 export type ChoiceNote = "input" | "range";
 
@@ -29,6 +29,44 @@ export function menuChoices(paneId: string, peek: Peek | null, canRespond: boole
   });
 }
 
+export type FillProblem = "blank" | "long" | "digit" | "bang";
+
+/** Why the desktop would refuse this text for `fill` (mirrors its rules), else null. */
+export function fillProblem(text: string): FillProblem | null {
+  const t = text.trim();
+  if (t === "") return "blank";
+  if (text.length > MAX_FILL_CHARS) return "long";
+  if (/^[0-9]/.test(t)) return "digit";
+  if (startsWithBang(text)) return "bang";
+  return null;
+}
+
+export interface FillField {
+  /** The `fill` command for this text; null while the text has a problem or there is no menu id. */
+  cmd: Cmd | null;
+  problem: FillProblem | null;
+  disabled: boolean;
+}
+
+/**
+ * The type-your-own-answer field under the options. It exists only when `peek` reports `fill`, the
+ * peek has a menu id and the device may prompt; the command carries the id of the peek that showed it.
+ */
+export function fillField(paneId: string, peek: Peek | null, cap: Cap | null | undefined, busy: boolean, text: string): FillField | null {
+  if (!peek || peek.fill !== true || peek.menuId === "" || !capAllows(cap, "prompt")) return null;
+  const problem = fillProblem(text);
+  return {
+    cmd: problem === null ? { op: "fill", pane: paneId, menu_id: peek.menuId, text: text.trim() } : null,
+    problem,
+    disabled: busy || problem !== null,
+  };
+}
+
+const CHECK_BOX = /^\[[ ✔✓√×xX]\]/;
+
+/** Whether the menu's options carry check boxes (a multi-select question). */
+export const isMultiSelect = (peek: Peek | null): boolean => !!peek && peek.menu.some((o) => CHECK_BOX.test(o.label));
+
 export interface FormSteps {
   /** The `form` command for each step the desktop offers now; null when it does not (or there is no menu id). */
   back: Cmd | null;
@@ -37,8 +75,6 @@ export interface FormSteps {
   /** `none`: a form is up but neither step is offered (a text row, the last question, or an unsettled screen: the cause is not known); `multi`: options carry check boxes. */
   hint: "multi" | "none" | null;
 }
-
-const CHECK_BOX = /^\[[ ✔✓√×xX]\]/;
 
 /**
  * The next/back buttons under a question form. They exist only when `peek` reports `form`; each
@@ -51,6 +87,6 @@ export function formSteps(paneId: string, peek: Peek | null, canRespond: boolean
     peek.menuId !== "" && form[action] ? { op: "form", pane: paneId, menu_id: peek.menuId, action } : null;
   const next = cmd("next");
   const back = cmd("back");
-  const hint = !form.next && !form.back ? "none" : peek.menu.some((o) => CHECK_BOX.test(o.label)) ? "multi" : null;
+  const hint = !form.next && !form.back ? "none" : isMultiSelect(peek) ? "multi" : null;
   return { back, next, disabled: !canRespond || busy, hint };
 }

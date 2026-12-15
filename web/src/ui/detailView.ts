@@ -27,7 +27,7 @@ import {
 import { markNoChat, noChatNow, type NoChat } from "../model/chatSupport";
 import { afterOlderReply, afterOlderSoftFailure, decide, idle, sent, tap, throttleMs, type Sched } from "../model/chatSchedule";
 import { desktopName } from "../model/desktops";
-import { formSteps, menuChoices, type Choice } from "../model/menu";
+import { fillField, formSteps, isMultiSelect, menuChoices, type Choice } from "../model/menu";
 import { formatSince } from "../model/panes";
 import { PictureStore } from "../model/pictureStore";
 import { scrollCorrection } from "../model/scrollKeep";
@@ -38,9 +38,11 @@ import {
   capAllows,
   FILE_SIZE_MAX,
   LINK_RESULTS,
+  MAX_FILL_CHARS,
   MAX_PROMPT_FILES,
   MAX_PROMPT_IMAGES,
   parseChatData,
+  parseFillReply,
   parsePeekData,
   parseResultData,
   startsWithBang,
@@ -69,6 +71,10 @@ const noImage: NoChat = new Map();
 const noLink: NoChat = new Map();
 /** The same for `file`: desktops that answered `unknown_op`, per session. */
 const noFile: NoChat = new Map();
+/** The same for `fill`: desktops that answered `unknown_op`, per session. */
+const noFill: NoChat = new Map();
+/** The typed answer waiting in the question field, per pane, kept while the page lives. */
+const fillDrafts = new Map<string, string>();
 /** The Conversation / Screen choice per pane, for the page session. */
 const viewPref = new Map<string, Pref>();
 /** After a prompt is sent, ask for the conversation again at these delays (ms). */
@@ -317,12 +323,57 @@ export function detailView(ctx: Ctx, ref: PaneRef): View {
     setChildren(action, icon(mode === "stop" ? "stop" : "send"));
   };
 
+  // The type-your-own-answer field. Its elements live as long as the view, so a rebuild of the
+  // options never loses the draft or the cursor.
+  const fillInput = h("input", {
+    class: "fillbox__input",
+    type: "text",
+    maxlength: String(MAX_FILL_CHARS),
+    enterkeyhint: "send",
+    autocomplete: "off",
+    "aria-label": t("detail.fillPlaceholder"),
+    placeholder: t("detail.fillPlaceholder"),
+  });
+  fillInput.value = fillDrafts.get(key) ?? "";
+  const fillBtn = h("button", { class: "optbtn optbtn--primary fillbox__send", type: "button" }, t("detail.fillSend"));
+  const fillHint = h("p", { class: "muted fillbox__hint", role: "status" });
+  const fillBox = h("div", { class: "fillbox" }, fillInput, fillBtn, fillHint);
+  fillBox.hidden = true;
+  let fillCmd: Cmd | null = null;
+  const currentFill = () =>
+    noChatNow(noFill, ref.desktopId, remote?.sessionId ?? null) ? null : fillField(paneId, peek, cap(), busy, fillInput.value);
+  const paintFill = (): void => {
+    const f = currentFill();
+    fillBox.hidden = !f;
+    fillCmd = f?.cmd ?? null;
+    fillBtn.disabled = !f || f.disabled;
+    const hintKey = f?.problem === "digit" ? "detail.fillDigit" : f?.problem === "bang" ? "detail.fillBang" : null;
+    fillHint.hidden = hintKey === null;
+    fillHint.textContent = hintKey ? t(hintKey) : "";
+  };
+  fillInput.addEventListener("input", () => {
+    fillDrafts.set(key, fillInput.value);
+    paintFill();
+  });
+  fillInput.addEventListener("keydown", (ev) => {
+    if (ev.key === "Enter" && !ev.isComposing) {
+      ev.preventDefault();
+      if (fillCmd && !fillBtn.disabled) void sendFill(fillCmd);
+    }
+  });
+  fillBtn.addEventListener("click", () => {
+    if (fillCmd) void sendFill(fillCmd);
+  });
+
   const paintOptions = (): void => {
+    paintFill();
     const canRespond = capAllows(cap(), "respond");
     const choices = menuChoices(paneId, peek, canRespond, busy);
+    const fillOn = currentFill() !== null;
+    const multi = isMultiSelect(peek);
     // The signature includes the menu id: buttons are rebuilt (and rebound) whenever it changes.
     const steps = formSteps(paneId, peek, canRespond, busy);
-    const sig = JSON.stringify([choices.map((c) => c.option), peek?.menuId ?? "", canRespond, busy, peek?.question ?? [], peek?.form ?? null]);
+    const sig = JSON.stringify([choices.map((c) => c.option), peek?.menuId ?? "", canRespond, busy, peek?.question ?? [], peek?.form ?? null, fillOn, multi]);
     if (sig === optionsSig) return;
     optionsSig = sig;
     const q = peek?.question ?? [];
@@ -344,9 +395,16 @@ export function detailView(ctx: Ctx, ref: PaneRef): View {
             },
             `${o.n}. ${o.label}`,
           ),
-          c.note ? h("span", { class: "muted" }, t(c.note === "input" ? "detail.inputNote" : "detail.tooHighNote")) : null,
+          c.note
+            ? h(
+                "span",
+                { class: "muted" },
+                t(c.note === "input" ? (fillOn ? "detail.fillNote" : multi ? "detail.fillMulti" : "detail.inputNote") : "detail.tooHighNote"),
+              )
+            : null,
         );
       }),
+      fillBox,
       ...(steps ? formStepsRow(steps) : []),
     );
     questionBox.hidden = q.length === 0 && choices.length === 0;
@@ -725,6 +783,51 @@ export function detailView(ctx: Ctx, ref: PaneRef): View {
       const r = await remote.request(cmd, { onUnconfirmed: () => progress(t("res.unconfirmed")), onLate: (l) => report(parse(l), true) });
       // the screen changes a moment after the key: look again soon
       if (r.ok && parseResultData(r.data, ["sent"]) === "sent") {
+        const tm = setTimeout(() => {
+          kickTimers.delete(tm);
+          if (!destroyed) void pollPeek();
+        }, 300);
+        kickTimers.add(tm);
+      }
+      return parse(r);
+    });
+
+  const sendFill = (cmd: Cmd): Promise<void> =>
+    act(async (progress) => {
+      if (!remote) return t("res.failed");
+      const parse = (r: ReplyResult): string => {
+        if (!r.ok) {
+          if (r.code === "unknown_op") {
+            markNoChat(noFill, ref.desktopId, remote.sessionId);
+            return t("detail.fillOld");
+          }
+          return resultText(r, null);
+        }
+        switch (parseFillReply(r.data)) {
+          case "sent":
+            return t("res.sent");
+          case "typed":
+            return t("detail.fillTyped");
+          case "stale":
+            return t("detail.fillStale");
+          case "failed":
+            return t("detail.fillFailed");
+          case "refused":
+            return t("res.refused");
+          case "gone":
+            return t("res.gone");
+          default:
+            return t("res.failed");
+        }
+      };
+      const r = await remote.request(cmd, { onUnconfirmed: () => progress(t("res.unconfirmed")), onLate: (l) => report(parse(l), true) });
+      const result = r.ok ? parseFillReply(r.data) : null;
+      if (result === "sent") {
+        fillDrafts.delete(key);
+        fillInput.value = "";
+      }
+      // the screen changes a moment after the keys: look again soon
+      if (result === "sent" || result === "stale") {
         const tm = setTimeout(() => {
           kickTimers.delete(tm);
           if (!destroyed) void pollPeek();

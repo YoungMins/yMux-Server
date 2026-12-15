@@ -14,6 +14,17 @@ const COLOR_RE = /^#[0-9a-fA-F]{6}$/;
 const MENU_ID_RE =/^[A-Za-z0-9_-]{1,32}$/;
 /** Highest option number the desktop will type (PROTOCOL.md 5.2). */
 export const MAX_ANSWER_N = 9;
+/** Longest text a `fill` carries (PROTOCOL.md 5.2). */
+export const MAX_FILL_CHARS = 500;
+/** Results of the `fill` op (`refused` only from the desktop's `!` rule). */
+export const FILL_RESULTS = ["sent", "typed", "stale", "gone", "failed", "refused"] as const;
+export type FillResult = (typeof FILL_RESULTS)[number];
+
+/** A `fill` reply's result word, or null when the reply is not one of the allowed shapes. */
+export function parseFillReply(data: unknown): FillResult | null {
+  const r = parseResultData(data, FILL_RESULTS);
+  return r === null ? null : (r as FillResult);
+}
 
 export type Cap = "view" | "respond" | "prompt";
 export type PaneStatus = "working" | "waiting" | "done" | "idle" | "none";
@@ -56,6 +67,8 @@ export interface Peek {
   status: PaneStatus;
   /** Present only when the desktop sees a question form: which steps it would accept now (PROTOCOL.md 5.2). */
   form?: { next: boolean; back: boolean };
+  /** True only when the desktop would accept a `fill` now (PROTOCOL.md 5.2); absent otherwise and from an older desktop. */
+  fill?: true;
 }
 
 export type ChatRole = "user" | "assistant" | "tool";
@@ -94,6 +107,7 @@ export type Cmd =
   | { op: "image"; pane: string; conv: string; id: string; part: number }
   | { op: "answer"; pane: string; n: number; label: string; menu_id: string }
   | { op: "form"; pane: string; menu_id: string; action: "next" | "back" }
+  | { op: "fill"; pane: string; menu_id: string; text: string }
   | { op: "interrupt"; pane: string }
   | { op: "prompt"; pane: string; text: string; queue: boolean; images?: string[]; files?: string[] }
   | { op: "link"; pane: string; action: "start"; text: string }
@@ -365,6 +379,7 @@ export function parsePeekData(data: unknown): Peek | null {
     blocked: typeof r.blocked === "string" ? str(r.blocked, 80) : null,
     status: parseStatus(r.status),
     ...(form && typeof form.next === "boolean" && typeof form.back === "boolean" ? { form: { next: form.next, back: form.back } } : {}),
+    ...(r.fill === true ? { fill: true as const } : {}),
   };
 }
 
@@ -581,6 +596,15 @@ export function validateCmd(cmd: Cmd): string | null {
         : "bad_request";
     case "form":
       return isUuid(cmd.pane) && typeof cmd.menu_id === "string" && MENU_ID_RE.test(cmd.menu_id) && (cmd.action === "next" || cmd.action === "back")
+        ? null
+        : "bad_request";
+    case "fill":
+      return isUuid(cmd.pane) &&
+        typeof cmd.menu_id === "string" &&
+        MENU_ID_RE.test(cmd.menu_id) &&
+        typeof cmd.text === "string" &&
+        cmd.text.trim().length >= 1 &&
+        cmd.text.length <= MAX_FILL_CHARS
         ? null
         : "bad_request";
     case "interrupt":

@@ -1302,6 +1302,42 @@ a {
   font-size: 0.85rem;
 }
 
+.fillbox {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.fillbox[hidden],
+.fillbox__hint[hidden] {
+  display: none;
+}
+
+.fillbox__input {
+  flex: 1;
+  min-width: 0;
+  min-height: var(--tap);
+  padding: 8px 14px;
+  border: 1px solid var(--line);
+  border-radius: 22px;
+  background: var(--raised);
+  color: var(--text);
+  font: inherit;
+}
+
+.fillbox__send {
+  flex: none;
+  width: auto;
+  padding-inline: 18px;
+}
+
+.fillbox__hint {
+  flex-basis: 100%;
+  margin: 0;
+  font-size: 0.85rem;
+}
+
 .fchip {
   position: relative;
   display: flex;
