@@ -803,6 +803,7 @@ export function detailView(ctx: Ctx, ref: PaneRef): View {
   const sendFill = (cmd: Cmd): Promise<void> =>
     act(async (progress) => {
       if (!remote) return t("res.failed");
+      const sentKey = draftKey;
       const parse = (r: ReplyResult): string => {
         if (!r.ok) {
           if (r.code === "unknown_op") {
@@ -831,8 +832,8 @@ export function detailView(ctx: Ctx, ref: PaneRef): View {
       const r = await remote.request(cmd, { onUnconfirmed: () => progress(t("res.unconfirmed")), onLate: (l) => report(parse(l), true) });
       const result = r.ok ? parseFillReply(r.data) : null;
       if (result === "sent") {
-        fillDrafts.delete(draftKey);
-        fillInput.value = "";
+        fillDrafts.delete(sentKey);
+        if (draftKey === sentKey) fillInput.value = "";
       }
       // the screen changes a moment after the keys: look again soon
       if (result === "sent" || result === "stale") {
