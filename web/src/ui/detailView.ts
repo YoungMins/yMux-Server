@@ -27,7 +27,7 @@ import {
 import { markNoChat, noChatNow, type NoChat } from "../model/chatSupport";
 import { afterOlderReply, afterOlderSoftFailure, decide, idle, sent, tap, throttleMs, type Sched } from "../model/chatSchedule";
 import { desktopName } from "../model/desktops";
-import { fillField, formSteps, isMultiSelect, menuChoices, type Choice } from "../model/menu";
+import { fillDraftKey, fillField, formSteps, isMultiSelect, menuChoices, type Choice } from "../model/menu";
 import { formatSince } from "../model/panes";
 import { PictureStore } from "../model/pictureStore";
 import { scrollCorrection } from "../model/scrollKeep";
@@ -334,7 +334,8 @@ export function detailView(ctx: Ctx, ref: PaneRef): View {
     "aria-label": t("detail.fillPlaceholder"),
     placeholder: t("detail.fillPlaceholder"),
   });
-  fillInput.value = fillDrafts.get(key) ?? "";
+  /** The draft slot of the question on screen; "" until the first peek arrives. */
+  let draftKey = "";
   const fillBtn = h("button", { class: "optbtn optbtn--primary fillbox__send", type: "button" }, t("detail.fillSend"));
   const fillHint = h("p", { class: "muted fillbox__hint", role: "status" });
   const fillBox = h("div", { class: "fillbox" }, fillInput, fillBtn, fillHint);
@@ -343,6 +344,13 @@ export function detailView(ctx: Ctx, ref: PaneRef): View {
   const currentFill = () =>
     noChatNow(noFill, ref.desktopId, remote?.sessionId ?? null) ? null : fillField(paneId, peek, cap(), busy, fillInput.value);
   const paintFill = (): void => {
+    if (peek) {
+      const k = fillDraftKey(key, peek.question);
+      if (k !== draftKey) {
+        draftKey = k;
+        fillInput.value = fillDrafts.get(k) ?? "";
+      }
+    }
     const f = currentFill();
     fillBox.hidden = !f;
     fillCmd = f?.cmd ?? null;
@@ -352,7 +360,7 @@ export function detailView(ctx: Ctx, ref: PaneRef): View {
     fillHint.textContent = hintKey ? t(hintKey) : "";
   };
   fillInput.addEventListener("input", () => {
-    fillDrafts.set(key, fillInput.value);
+    if (draftKey) fillDrafts.set(draftKey, fillInput.value);
     paintFill();
   });
   fillInput.addEventListener("keydown", (ev) => {
@@ -823,7 +831,7 @@ export function detailView(ctx: Ctx, ref: PaneRef): View {
       const r = await remote.request(cmd, { onUnconfirmed: () => progress(t("res.unconfirmed")), onLate: (l) => report(parse(l), true) });
       const result = r.ok ? parseFillReply(r.data) : null;
       if (result === "sent") {
-        fillDrafts.delete(key);
+        fillDrafts.delete(draftKey);
         fillInput.value = "";
       }
       // the screen changes a moment after the keys: look again soon

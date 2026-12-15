@@ -41,6 +41,9 @@ export function fillProblem(text: string): FillProblem | null {
   return null;
 }
 
+/** A typed draft belongs to one pane AND one question: another question never inherits it. */
+export const fillDraftKey = (paneKey: string, question: readonly string[]): string => `${paneKey}\u0000${question.join("\n")}`;
+
 export interface FillField {
   /** The `fill` command for this text; null while the text has a problem or there is no menu id. */
   cmd: Cmd | null;

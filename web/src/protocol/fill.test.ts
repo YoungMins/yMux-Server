@@ -1,7 +1,16 @@
 import { describe, expect, it } from "vitest";
 import type { Peek } from "./messages";
 import { MAX_FILL_CHARS, parseFillReply, parsePeekData, validateCmd } from "./messages";
-import { fillField, fillProblem } from "../model/menu";
+import { fillDraftKey, fillField, fillProblem } from "../model/menu";
+
+describe("fillDraftKey", () => {
+  it("separates panes and questions, and is stable for the same question", () => {
+    expect(fillDraftKey("p1", ["How long?"])).toBe(fillDraftKey("p1", ["How long?"]));
+    expect(fillDraftKey("p1", ["How long?"])).not.toBe(fillDraftKey("p1", ["Which colour?"]));
+    expect(fillDraftKey("p1", ["How long?"])).not.toBe(fillDraftKey("p2", ["How long?"]));
+    expect(fillDraftKey("p1", ["a", "b"])).not.toBe(fillDraftKey("p1", ["a b"]));
+  });
+});
 
 const PANE = "01234567-89ab-4cde-8f01-23456789abcd";
 const base = { lines: [], menu: [], menu_id: "m1", question: [], blocked: null, status: "waiting" };
