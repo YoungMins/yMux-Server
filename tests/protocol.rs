@@ -492,6 +492,44 @@ async fn pairing_relay_and_removal_end_to_end() {
     srv.running.stop().await;
 }
 
+/// A sealed 96 KiB `file` part (98 304 bytes -> 131 072 chars of base64url in
+/// the plaintext, sealed to at most 185 728 chars) fits the relay's body cap
+/// and frame cap in the phone -> desktop direction; one char over the cap
+/// does not.
+#[tokio::test]
+async fn relays_a_96k_file_part() {
+    let srv = start_server(|_| {}).await;
+    let (did, dev) = (uuid(30), uuid(31));
+    let dk = keys();
+    let mut desktop = desktop_ready(&srv, &did, &dk, Some(&srv.token)).await;
+    let devk = pair_device(&srv, &mut desktop, &did, &dev).await;
+    let (mut device, _) = device_login(&srv, &dev, &devk).await;
+    recv_t(&mut desktop, "device_online").await;
+
+    // (139 264 + 28) / 3 * 4 + 8: the largest sealed `file` command body.
+    let max_sealed = (139_264usize + 28) / 3 * 4 + 8;
+    assert_eq!(max_sealed, 185_728);
+    let body = "A".repeat(max_sealed);
+    send(&mut device, json!({"t":"cmd","body":body,"sig":"c2ln"})).await;
+    let cmd = recv_t(&mut desktop, "cmd").await;
+    assert_eq!(cmd["body"].as_str().unwrap().len(), max_sealed);
+    assert_eq!(cmd["device_id"], dev);
+
+    // The cap itself (200 KiB) passes; one char over is refused.
+    let at_cap = "A".repeat(200 * 1024);
+    send(&mut device, json!({"t":"cmd","body":at_cap,"sig":"c2ln"})).await;
+    assert_eq!(
+        recv_t(&mut desktop, "cmd").await["body"]
+            .as_str()
+            .unwrap()
+            .len(),
+        200 * 1024
+    );
+    let over = "A".repeat(200 * 1024 + 1);
+    send(&mut device, json!({"t":"cmd","body":over,"sig":"c2ln"})).await;
+    assert_eq!(recv_t(&mut device, "error").await["code"], "bad_request");
+    srv.running.stop().await;
+}
 #[tokio::test]
 async fn device_hello_errors() {
     let srv = start_server(|_| {}).await;
