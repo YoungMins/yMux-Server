@@ -28,3 +28,29 @@ export function menuChoices(paneId: string, peek: Peek | null, canRespond: boole
     };
   });
 }
+
+export interface FormSteps {
+  /** The `form` command for each step the desktop offers now; null when it does not (or there is no menu id). */
+  back: Cmd | null;
+  next: Cmd | null;
+  disabled: boolean;
+  /** `textRow`: a form is up but neither step is offered (the PC left the pointer on a text row); `multi`: options carry check boxes. */
+  hint: "multi" | "textRow" | null;
+}
+
+const CHECK_BOX = /^\[[ ✔✓√×xX]\]/;
+
+/**
+ * The next/back buttons under a question form. They exist only when `peek` reports `form`; each
+ * carries the `menu_id` of the peek that showed it, exactly like an answer button.
+ */
+export function formSteps(paneId: string, peek: Peek | null, canRespond: boolean, busy: boolean): FormSteps | null {
+  const form = peek?.form;
+  if (!peek || !form) return null;
+  const cmd = (action: "next" | "back"): Cmd | null =>
+    peek.menuId !== "" && form[action] ? { op: "form", pane: paneId, menu_id: peek.menuId, action } : null;
+  const next = cmd("next");
+  const back = cmd("back");
+  const hint = !form.next && !form.back ? "textRow" : peek.menu.some((o) => CHECK_BOX.test(o.label)) ? "multi" : null;
+  return { back, next, disabled: !canRespond || busy, hint };
+}

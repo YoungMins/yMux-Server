@@ -8,6 +8,8 @@ export const MAX_FRAME = 256 * 1024;
 export const MAX_PROMPT_CHARS = 16000;
 /** The desktop refuses a command plaintext over 64 KiB (PROTOCOL.md 5.1). */
 export const MAX_CMD_BYTES = 64 * 1024;
+/** ...except a `file` part, whose plaintext may be 136 KiB (PROTOCOL.md 5.1). */
+export const MAX_FILE_CMD_BYTES = 136 * 1024;
 const COLOR_RE = /^#[0-9a-fA-F]{6}$/;
 const MENU_ID_RE =/^[A-Za-z0-9_-]{1,32}$/;
 /** Highest option number the desktop will type (PROTOCOL.md 5.2). */
@@ -52,6 +54,8 @@ export interface Peek {
   question: string[];
   blocked: string | null;
   status: PaneStatus;
+  /** Present only when the desktop sees a question form: which steps it would accept now (PROTOCOL.md 5.2). */
+  form?: { next: boolean; back: boolean };
 }
 
 export type ChatRole = "user" | "assistant" | "tool";
@@ -89,11 +93,14 @@ export type Cmd =
   | { op: "chat"; pane: string; conv?: string; after?: number; before?: number }
   | { op: "image"; pane: string; conv: string; id: string; part: number }
   | { op: "answer"; pane: string; n: number; label: string; menu_id: string }
+  | { op: "form"; pane: string; menu_id: string; action: "next" | "back" }
   | { op: "interrupt"; pane: string }
-  | { op: "prompt"; pane: string; text: string; queue: boolean; images?: string[] }
+  | { op: "prompt"; pane: string; text: string; queue: boolean; images?: string[]; files?: string[] }
   | { op: "link"; pane: string; action: "start"; text: string }
   | { op: "link"; pane: string; action: "stop" }
-  | { op: "upload"; upload: string; idx: number; size: number; sha256: string; data: string };
+  | { op: "upload"; upload: string; idx: number; size: number; sha256: string; data: string }
+  | { op: "file"; file: string; idx: number; size: number; sha256: string; name: string; data: string }
+  | { op: "file"; file: string; cancel: true };
 
 /** Pictures attached to a prompt (PROTOCOL.md 5.2, `upload`): parts, limits and ids. */
 /** Results of the `link` op (PROTOCOL.md 5.2). */
@@ -103,6 +110,14 @@ export const UPLOAD_PART_BYTES = 32768;
 export const MAX_UPLOAD_BYTES = 8 * 1024 * 1024;
 export const MAX_UPLOAD_PARTS = MAX_UPLOAD_BYTES / UPLOAD_PART_BYTES;
 export const MAX_PROMPT_IMAGES = 4;
+/** Files for a prompt (PROTOCOL.md 5.2, `file`): parts of 96 KiB, at most 200 MiB, at most 4 per prompt. */
+export const FILE_PART_BYTES = 98304;
+export const FILE_SIZE_MAX = 209_715_200;
+export const FILE_PARTS_MAX = Math.ceil(FILE_SIZE_MAX / FILE_PART_BYTES);
+export const MAX_PROMPT_FILES = 4;
+export const FILE_NAME_MAX = 200;
+/** b64u of one 96 KiB part: 131072 characters. */
+const FILE_DATA_CHARS = Math.ceil((FILE_PART_BYTES * 4) / 3);
 const UPLOAD_ID_RE = /^[A-Za-z0-9_-]{16,32}$/;
 const SHA256_RE = /^[A-Za-z0-9_-]{43}$/;
 const B64U_RE = /^[A-Za-z0-9_-]+$/;
@@ -133,6 +148,39 @@ export function parseUploadReply(data: unknown): UploadReply | null {
     case "full":
     case "invalid":
     case "gone":
+      return { result: r.result };
+    default:
+      return null;
+  }
+}
+
+export type FileReply =
+  | { result: "more"; next: number }
+  | { result: "done"; name: string; size: number }
+  | { result: "off" | "full" | "invalid" | "gone" | "refused" };
+
+/** The `data` of a `file` reply; null for anything of the wrong shape. */
+export function parseFileReply(data: unknown): FileReply | null {
+  const r = asRec(data);
+  if (!r || typeof r.result !== "string") return null;
+  switch (r.result) {
+    case "more":
+      return typeof r.next === "number" && Number.isSafeInteger(r.next) && r.next >= 0 && r.next < FILE_PARTS_MAX
+        ? { result: "more", next: r.next }
+        : null;
+    case "done":
+      return typeof r.name === "string" &&
+        typeof r.size === "number" &&
+        Number.isSafeInteger(r.size) &&
+        r.size >= 1 &&
+        r.size <= FILE_SIZE_MAX
+        ? { result: "done", name: str(r.name, 120), size: r.size }
+        : null;
+    case "off":
+    case "full":
+    case "invalid":
+    case "gone":
+    case "refused":
       return { result: r.result };
     default:
       return null;
@@ -308,6 +356,7 @@ export function parsePeekData(data: unknown): Peek | null {
     const o = parseMenuOption(x);
     if (o) menu.push(o);
   }
+  const form = asRec(r.form);
   return {
     lines: strList(r.lines, 400, 2000),
     menu,
@@ -315,6 +364,7 @@ export function parsePeekData(data: unknown): Peek | null {
     question: strList(r.question, 50, 2000),
     blocked: typeof r.blocked === "string" ? str(r.blocked, 80) : null,
     status: parseStatus(r.status),
+    ...(form && typeof form.next === "boolean" && typeof form.back === "boolean" ? { form: { next: form.next, back: form.back } } : {}),
   };
 }
 
@@ -529,6 +579,10 @@ export function validateCmd(cmd: Cmd): string | null {
         MENU_ID_RE.test(cmd.menu_id)
         ? null
         : "bad_request";
+    case "form":
+      return isUuid(cmd.pane) && typeof cmd.menu_id === "string" && MENU_ID_RE.test(cmd.menu_id) && (cmd.action === "next" || cmd.action === "back")
+        ? null
+        : "bad_request";
     case "interrupt":
       return isUuid(cmd.pane) ? null : "bad_request";
     case "prompt": {
@@ -537,9 +591,15 @@ export function validateCmd(cmd: Cmd): string | null {
         if (!Array.isArray(images) || images.length > MAX_PROMPT_IMAGES) return "bad_request";
         if (!images.every((id) => typeof id === "string" && UPLOAD_ID_RE.test(id)) || new Set(images).size !== images.length) return "bad_request";
       }
+      const files = cmd.files;
+      if (files !== undefined) {
+        if (!Array.isArray(files) || files.length > MAX_PROMPT_FILES) return "bad_request";
+        if (!files.every((id) => typeof id === "string" && UPLOAD_ID_RE.test(id)) || new Set(files).size !== files.length) return "bad_request";
+      }
+      const attached = (images !== undefined && images.length > 0) || (files !== undefined && files.length > 0);
       return isUuid(cmd.pane) &&
         typeof cmd.text === "string" &&
-        (cmd.text.length >= 1 || (images !== undefined && images.length > 0)) &&
+        (cmd.text.length >= 1 || attached) &&
         cmd.text.length <= MAX_PROMPT_CHARS &&
         typeof cmd.queue === "boolean"
         ? null
@@ -572,6 +632,30 @@ export function validateCmd(cmd: Cmd): string | null {
         B64U_RE.test(cmd.data)
         ? null
         : "bad_request";
+    case "file": {
+      if (typeof cmd.file !== "string" || !UPLOAD_ID_RE.test(cmd.file)) return "bad_request";
+      if ("cancel" in cmd) return cmd.cancel === true && Object.keys(cmd).length === 3 ? null : "bad_request";
+      return Number.isInteger(cmd.idx) &&
+        cmd.idx >= 0 &&
+        cmd.idx < FILE_PARTS_MAX &&
+        Number.isInteger(cmd.size) &&
+        cmd.size >= 1 &&
+        cmd.size <= FILE_SIZE_MAX &&
+        cmd.idx < Math.ceil(cmd.size / FILE_PART_BYTES) &&
+        typeof cmd.sha256 === "string" &&
+        SHA256_RE.test(cmd.sha256) &&
+        typeof cmd.name === "string" &&
+        cmd.name.length >= 1 &&
+        cmd.name.length <= FILE_NAME_MAX &&
+        // eslint-disable-next-line no-control-regex
+        !/[\u0000-\u001f\u007f-\u009f]/.test(cmd.name) &&
+        typeof cmd.data === "string" &&
+        cmd.data.length >= 1 &&
+        cmd.data.length <= FILE_DATA_CHARS &&
+        B64U_RE.test(cmd.data)
+        ? null
+        : "bad_request";
+    }
     default:
       return "bad_request";
   }

@@ -13,6 +13,7 @@ import {
   buildCmdBody,
   cmdFrame,
   MAX_CMD_BYTES,
+  MAX_FILE_CMD_BYTES,
   validateCmd,
   type Cmd,
   type CmdContext,
@@ -23,6 +24,8 @@ import {
 export const CLIENT_TIMEOUT_MS = 8000;
 /** How long an unconfirmed command waits for the session that can settle it. */
 export const CONFIRM_MS = 15000;
+/** Client-side wait for a `file` part: the desktop answers the last one within 30 s. */
+export const FILE_TIMEOUT_MS = 35000;
 
 /** Failure codes for commands that were settled afterwards (shown as plain words, not as errors). */
 export const DELIVERED_UNKNOWN = "delivered_unknown";
@@ -31,10 +34,10 @@ export const COULD_NOT_CONFIRM = "could_not_confirm";
 
 /**
  * Idempotent commands: asked again in a new session, never reported as "delivered, result unknown".
- * `upload` counts: its staging survives a session reopen and a repeated part changes nothing.
+ * `upload` and `file` count: their staging survives a session reopen and a repeated part changes nothing.
  */
 const isRead = (cmd: Cmd): boolean =>
-  cmd.op === "list" || cmd.op === "peek" || cmd.op === "chat" || cmd.op === "image" || cmd.op === "upload";
+  cmd.op === "list" || cmd.op === "peek" || cmd.op === "chat" || cmd.op === "image" || cmd.op === "upload" || cmd.op === "file";
 
 export interface RouterDeps {
   send: (frame: string) => void;
@@ -232,7 +235,8 @@ export class CommandRouter {
         },
       };
       this.all.add(entry);
-      entry.timer = this.setTimer(() => this.unconfirm(entry, true), this.timeoutMs);
+      // the desktop may take 30 s over the last part of a file (PROTOCOL.md 5.2)
+      entry.timer = this.setTimer(() => this.unconfirm(entry, true), cmd.op === "file" ? Math.max(this.timeoutMs, FILE_TIMEOUT_MS) : this.timeoutMs);
 
       // Serialised so frames leave in seq order even though signing is async.
       this.chain = this.chain.then(async () => {
@@ -254,7 +258,7 @@ export class CommandRouter {
         };
         try {
           const plain = buildCmdBody(ctx, seq, (this.deps.tsMs ?? Date.now)(), cmd);
-          if (utf8(plain).length > MAX_CMD_BYTES) {
+          if (utf8(plain).length > (cmd.op === "file" ? MAX_FILE_CMD_BYTES : MAX_CMD_BYTES)) {
             giveBack();
             entry.finish({ ok: false, code: "bad_request" });
             return;

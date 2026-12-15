@@ -5,6 +5,7 @@
 // desktop names the part it wants next, which is what makes a resume or a repeated part harmless.
 import { b64uEncode } from "../protocol/encoding";
 import {
+  MAX_PROMPT_FILES,
   MAX_PROMPT_IMAGES,
   UPLOAD_PART_BYTES,
   parseUploadReply,
@@ -156,10 +157,14 @@ export async function runUpload(job: UploadJob, deps: UploadDeps): Promise<Uploa
   }
 }
 
-/** The `prompt` command: `images` appear only when there are some, so an old desktop never sees the field. */
-export function promptCmd(pane: string, text: string, queue: boolean, ids: readonly string[]): Cmd {
-  const base = { op: "prompt" as const, pane, text, queue: ids.length > 0 ? false : queue };
-  return ids.length > 0 ? { ...base, images: ids.slice(0, MAX_PROMPT_IMAGES) } : base;
+/** The `prompt` command: `images` and `files` appear only when there are some, so an old desktop never sees the fields. */
+export function promptCmd(pane: string, text: string, queue: boolean, ids: readonly string[], fileIds: readonly string[] = []): Cmd {
+  const base = { op: "prompt" as const, pane, text, queue: ids.length > 0 || fileIds.length > 0 ? false : queue };
+  return {
+    ...base,
+    ...(ids.length > 0 ? { images: ids.slice(0, MAX_PROMPT_IMAGES) } : {}),
+    ...(fileIds.length > 0 ? { files: fileIds.slice(0, MAX_PROMPT_FILES) } : {}),
+  };
 }
 
 /** Codes of a failed `prompt` that say the command never reached the desktop's agent. */
