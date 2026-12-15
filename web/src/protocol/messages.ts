@@ -165,7 +165,7 @@ export function parseFileReply(data: unknown): FileReply | null {
   if (!r || typeof r.result !== "string") return null;
   switch (r.result) {
     case "more":
-      return typeof r.next === "number" && Number.isSafeInteger(r.next) && r.next >= 0 && r.next < FILE_PARTS_MAX
+      return typeof r.next === "number" && Number.isSafeInteger(r.next) && r.next >= 0 && r.next <= FILE_PARTS_MAX
         ? { result: "more", next: r.next }
         : null;
     case "done":
@@ -645,8 +645,8 @@ export function validateCmd(cmd: Cmd): string | null {
         typeof cmd.sha256 === "string" &&
         SHA256_RE.test(cmd.sha256) &&
         typeof cmd.name === "string" &&
-        cmd.name.length >= 1 &&
-        cmd.name.length <= FILE_NAME_MAX &&
+        [...cmd.name].length >= 1 &&
+        [...cmd.name].length <= FILE_NAME_MAX &&
         // eslint-disable-next-line no-control-regex
         !/[\u0000-\u001f\u007f-\u009f]/.test(cmd.name) &&
         typeof cmd.data === "string" &&

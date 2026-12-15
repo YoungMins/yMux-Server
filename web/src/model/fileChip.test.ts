@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { clipMiddle, formatSize, isPicturePick } from "./fileChip";
+import { SENT_NAME_MAX, clipMiddle, formatSize, isPicturePick, sentName } from "./fileChip";
 
 describe("file chips", () => {
   it("formats sizes", () => {
@@ -16,6 +16,15 @@ describe("file chips", () => {
     expect([...c]).toHaveLength(20);
     expect(c.endsWith("0001.mp4")).toBe(true);
     expect(c.includes("…")).toBe(true);
+  });
+  it("sentName strips format characters and clips to 200 characters keeping the extension", () => {
+    expect(sentName("clip.mp4")).toBe("clip.mp4");
+    expect(sentName("evil\u202Efdp.exe")).toBe("evilfdp.exe");
+    expect(sentName("\u202E\u0000")).toBe("file");
+    const out = sentName("😀".repeat(300) + ".mp4");
+    expect([...out]).toHaveLength(SENT_NAME_MAX);
+    expect(out.endsWith(".mp4")).toBe(true);
+    expect([...sentName("a".repeat(500))]).toHaveLength(SENT_NAME_MAX);
   });
   it("routes JPEG, PNG, HEIC and WebP picks to the picture path and nothing else", () => {
     expect(isPicturePick({ name: "x.HEIC", type: "" })).toBe(true);

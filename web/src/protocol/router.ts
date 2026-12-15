@@ -236,7 +236,7 @@ export class CommandRouter {
       };
       this.all.add(entry);
       // the desktop may take 30 s over the last part of a file (PROTOCOL.md 5.2)
-      entry.timer = this.setTimer(() => this.unconfirm(entry, true), cmd.op === "file" ? Math.max(this.timeoutMs, FILE_TIMEOUT_MS) : this.timeoutMs);
+      entry.timer = this.setTimer(() => this.unconfirm(entry, true), cmd.op === "file" && !("cancel" in cmd) ? Math.max(this.timeoutMs, FILE_TIMEOUT_MS) : this.timeoutMs);
 
       // Serialised so frames leave in seq order even though signing is async.
       this.chain = this.chain.then(async () => {

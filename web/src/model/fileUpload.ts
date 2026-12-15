@@ -168,6 +168,7 @@ export async function runFileUpload(job: FileJob, deps: FileDeps): Promise<FileO
   if (finished) return finished;
   if (failure) return failure;
   // cancelled: the desktop drops the staging and its data (its answer, `gone`, is not needed)
-  await deps.request(fileCancelCmd(job.id)).catch(() => undefined);
+  // not awaited: a dead link must not hold the composer (the desktop also drops it after 300 s idle)
+  void deps.request(fileCancelCmd(job.id)).catch(() => undefined);
   return { ok: false, reason: "cancelled" };
 }

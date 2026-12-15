@@ -29,11 +29,11 @@ describe("formSteps", () => {
     const both = formSteps(PANE, peek({ form: { next: true, back: true } }), true, false)!;
     expect(both.back).toEqual({ op: "form", pane: PANE, menu_id: "m1", action: "back" });
   });
-  it("both flags off (pointer on a text row) shows the hint and no buttons", () => {
+  it("both flags off shows a neutral hint (the cause is not known) and no buttons", () => {
     const s = formSteps(PANE, peek({ form: { next: false, back: false } }), true, false)!;
     expect(s.next).toBeNull();
     expect(s.back).toBeNull();
-    expect(s.hint).toBe("textRow");
+    expect(s.hint).toBe("none");
   });
   it("no menu id means no command", () => {
     const s = formSteps(PANE, peek({ menuId: "", form: { next: true, back: true } }), true, false)!;

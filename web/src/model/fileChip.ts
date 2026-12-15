@@ -24,6 +24,24 @@ export function clipMiddle(name: string, max = 28): string {
   return `${chars.slice(0, head).join("")}…${chars.slice(chars.length - tail).join("")}`;
 }
 
+/** The longest name a `file` part may carry, in characters (PROTOCOL.md 5.2). */
+export const SENT_NAME_MAX = 200;
+
+/**
+ * The name that is shown and sent: control, format (bidi, U+202E ...) and line/paragraph separator
+ * characters dropped, then clipped to SENT_NAME_MAX characters (code points) with the extension kept.
+ */
+export function sentName(name: string): string {
+  const base = name.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, "").trim();
+  const chars = [...base];
+  if (chars.length === 0) return "file";
+  if (chars.length <= SENT_NAME_MAX) return base;
+  const dot = base.lastIndexOf(".");
+  const ext = dot > 0 && [...base.slice(dot)].length <= 11 ? base.slice(dot) : "";
+  const extLen = [...ext].length;
+  return chars.slice(0, SENT_NAME_MAX - extLen).join("") + ext;
+}
+
 const PICTURE_TYPES = ["image/jpeg", "image/png", "image/heic", "image/heif", "image/webp"];
 const PICTURE_EXT = /\.(jpe?g|png|heic|heif|webp)$/i;
 

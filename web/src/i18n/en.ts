@@ -141,7 +141,7 @@ export const en = {
   "detail.formNext": "Next",
   "detail.formBack": "Back",
   "detail.formMulti": "Tap options to tick them, then Next.",
-  "detail.formTextRow": "The cursor is on a text line. Move it on the computer to continue.",
+  "detail.formNone": "No step is available right now. Check the screen on the computer.",
   "detail.attachFile": "Attach files",
   "file.off": "Turn on “allow files from connected devices” in yMux settings on the PC.",
   "file.old": "The yMux on this computer is too old for files. Update yMux.",

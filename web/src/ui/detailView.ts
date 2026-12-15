@@ -1,7 +1,7 @@
 import { currentLang, t } from "../i18n";
 import { composerAccess, composerMode, growLayout, reportTarget, shouldQueue } from "../model/chat";
 import { linkButtons } from "../model/links";
-import { clipMiddle, formatSize, isPicturePick } from "../model/fileChip";
+import { clipMiddle, formatSize, isPicturePick, sentName } from "../model/fileChip";
 import { keepFileIdAfter, runFileUpload, type FileOutcome } from "../model/fileUpload";
 import { hashSliceable } from "../model/sha256";
 import { afterPrompt, keepIdAfter, makePacer, newUploadId, promptCmd, runUpload, type UploadOutcome } from "../model/upload";
@@ -355,7 +355,7 @@ export function detailView(ctx: Ctx, ref: PaneRef): View {
   /** The hint and the Back / Next buttons under a question form (only when `peek` reported `form`). */
   const formStepsRow = (s: NonNullable<ReturnType<typeof formSteps>>): HTMLElement[] => {
     const out: HTMLElement[] = [];
-    if (s.hint) out.push(h("p", { class: "muted formhint" }, t(s.hint === "multi" ? "detail.formMulti" : "detail.formTextRow")));
+    if (s.hint) out.push(h("p", { class: "muted formhint" }, t(s.hint === "multi" ? "detail.formMulti" : "detail.formNone")));
     const btn = (label: string, cmd: Cmd | null): HTMLElement | null =>
       cmd ? h("button", { class: "optbtn formstep", type: "button", disabled: s.disabled, onclick: () => void formStep(cmd) }, label) : null;
     const back = btn(`◀ ${t("detail.formBack")}`, s.back);
@@ -827,13 +827,13 @@ export function detailView(ctx: Ctx, ref: PaneRef): View {
       const xBtn = h("button", { class: "fchip__x", type: "button", "aria-label": t("file.remove") }, icon("close"));
       const a: FileAtt = {
         file: f,
-        name: f.name,
+        name: sentName(f.name),
         sha256: null,
         fileId: null,
         done: null,
         failed: false,
         dropped: false,
-        el: h("div", { class: "fchip" }, h("span", { class: "fchip__name", title: f.name }, clipMiddle(f.name)), h("span", { class: "fchip__size" }, formatSize(f.size)), stateEl, xBtn, barEl),
+        el: h("div", { class: "fchip" }, h("span", { class: "fchip__name", title: sentName(f.name) }, clipMiddle(sentName(f.name))), h("span", { class: "fchip__size" }, formatSize(f.size)), stateEl, xBtn, barEl),
         stateEl,
         fillEl,
         barEl,
@@ -1018,6 +1018,8 @@ export function detailView(ctx: Ctx, ref: PaneRef): View {
         if (!out.ok) {
           if (out.reason === "unsupported") markNoChat(noFile, ref.desktopId, remote.sessionId ?? null);
           if (!keepFileIdAfter(out)) a.fileId = null;
+          // a file the desktop refused or dropped is not retried by the next send: its chip goes
+          if (out.reason === "refused" || out.reason === "invalid") dropFile(a);
           a.failed = out.reason !== "cancelled";
           return out;
         }

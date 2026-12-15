@@ -34,8 +34,8 @@ export interface FormSteps {
   back: Cmd | null;
   next: Cmd | null;
   disabled: boolean;
-  /** `textRow`: a form is up but neither step is offered (the PC left the pointer on a text row); `multi`: options carry check boxes. */
-  hint: "multi" | "textRow" | null;
+  /** `none`: a form is up but neither step is offered (a text row, the last question, or an unsettled screen: the cause is not known); `multi`: options carry check boxes. */
+  hint: "multi" | "none" | null;
 }
 
 const CHECK_BOX = /^\[[ ✔✓√×xX]\]/;
@@ -51,6 +51,6 @@ export function formSteps(paneId: string, peek: Peek | null, canRespond: boolean
     peek.menuId !== "" && form[action] ? { op: "form", pane: paneId, menu_id: peek.menuId, action } : null;
   const next = cmd("next");
   const back = cmd("back");
-  const hint = !form.next && !form.back ? "textRow" : peek.menu.some((o) => CHECK_BOX.test(o.label)) ? "multi" : null;
+  const hint = !form.next && !form.back ? "none" : peek.menu.some((o) => CHECK_BOX.test(o.label)) ? "multi" : null;
   return { back, next, disabled: !canRespond || busy, hint };
 }

@@ -58,6 +58,8 @@ describe("file command", () => {
     expect(validateCmd(part({ name: "a\u0000b" }))).toBe("bad_request");
     expect(validateCmd(part({ name: "a\nb" }))).toBe("bad_request");
     expect(validateCmd(part({ name: "x".repeat(200) }))).toBeNull();
+    expect(validateCmd(part({ name: "😀".repeat(200) }))).toBeNull(); // characters, not UTF-16 units
+    expect(validateCmd(part({ name: "😀".repeat(201) }))).toBe("bad_request");
     expect(validateCmd(part({ file: "short" }))).toBe("bad_request");
     expect(validateCmd(part({ sha256: "nope" }))).toBe("bad_request");
     expect(validateCmd(part({ data: "" }))).toBe("bad_request");
@@ -79,7 +81,8 @@ describe("file command", () => {
 describe("parseFileReply", () => {
   it("parses more, done and the bare results", () => {
     expect(parseFileReply({ result: "more", next: 5 })).toEqual({ result: "more", next: 5 });
-    expect(parseFileReply({ result: "more", next: 2134 })).toBeNull();
+    expect(parseFileReply({ result: "more", next: 2134 })).toEqual({ result: "more", next: 2134 });
+    expect(parseFileReply({ result: "more", next: 2135 })).toBeNull();
     expect(parseFileReply({ result: "more", next: -1 })).toBeNull();
     expect(parseFileReply({ result: "done", name: "clip.mp4", size: 10 })).toEqual({ result: "done", name: "clip.mp4", size: 10 });
     expect(parseFileReply({ result: "done", name: "clip.mp4", size: 0 })).toBeNull();
