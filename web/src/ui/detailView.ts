@@ -240,6 +240,11 @@ export function detailView(ctx: Ctx, ref: PaneRef): View {
   questionBox.hidden = true;
   let sheetState: SheetState = noSheet;
   let sheetDragged = false;
+  let announced = "";
+  const sheetLive = h("div", { class: "sr-only", role: "status", "aria-live": "polite" });
+  /** Moves when the pane left "waiting" or an answer went out: the next menu is a new prompt. */
+  let sheetEpoch = 0;
+  let lastStatus = "";
   const note = h("p", { class: "noteline", role: "status", "aria-live": "polite" });
   const accessLine = h("p", { class: "noteline noteline--solo" });
   const textarea = h("textarea", {
@@ -327,6 +332,7 @@ export function detailView(ctx: Ctx, ref: PaneRef): View {
     connBar,
     scroll,
     questionBox,
+    sheetLive,
     foot,
   );
 
@@ -380,6 +386,14 @@ export function detailView(ctx: Ctx, ref: PaneRef): View {
       scroll.scrollTo({ top: scroll.scrollHeight, behavior: "smooth" });
     } else scroll.scrollTop = scroll.scrollHeight;
   }
+  // the reader takes over: stop a running smooth pin so it does not pull them back down
+  const cancelPin = (): void => {
+    if (performance.now() >= pinUntil) return;
+    pinUntil = 0;
+    scroll.scrollTo?.({ top: scroll.scrollTop, behavior: "auto" });
+  };
+  scroll.addEventListener("touchstart", cancelPin, { passive: true });
+  scroll.addEventListener("wheel", cancelPin, { passive: true });
   scroll.addEventListener("scroll", () => {
     const atBottom = scroll.scrollTop + scroll.clientHeight >= scroll.scrollHeight - 24;
     if (!atBottom && performance.now() < pinUntil) return;
@@ -395,6 +409,7 @@ export function detailView(ctx: Ctx, ref: PaneRef): View {
   const sheetObserver = typeof ResizeObserver === "function" ? new ResizeObserver(syncSheetSpace) : null;
   sheetObserver?.observe(questionBox);
   sheetObserver?.observe(foot);
+  if (!sheetObserver && typeof addEventListener === "function") addEventListener("resize", syncSheetSpace);
 
   const noteText = (): string => {
     if (startsWithBang(textarea.value)) return t("detail.bangWarn");
@@ -500,7 +515,12 @@ export function detailView(ctx: Ctx, ref: PaneRef): View {
     const sig = JSON.stringify([choices.map((c) => c.option), peek?.menuId ?? "", canRespond, busy, peek?.question ?? [], peek?.form ?? null, fillOn, multi]);
     const q = peek?.question ?? [];
     const up = !(q.length === 0 && choices.length === 0);
-    sheetState = sheetObserve(sheetState, up ? peek?.menuId || "-" : null, JSON.stringify([q, choices.map((c) => c.option.label)]));
+    sheetState = sheetObserve(sheetState, up ? peek?.menuId || "-" : null, JSON.stringify([q, choices.map((c) => c.option.label)]), sheetEpoch);
+    if (sheetState.menuId !== announced && up && !sheetState.collapsed) {
+      announced = sheetState.menuId;
+      sheetLive.textContent = "";
+      sheetLive.textContent = t("sheet.waiting");
+    } else if (!up) announced = "";
     if (sig === optionsSig) {
       applySheet();
       return;
@@ -585,6 +605,8 @@ export function detailView(ctx: Ctx, ref: PaneRef): View {
     sheetBar.hidden = !c;
     sheetHandle.hidden = c;
     sheetHandle.setAttribute("aria-expanded", String(!c));
+    sheetHandle.setAttribute("aria-label", t(c ? "sheet.expand" : "sheet.collapse"));
+    syncSheetSpace();
     questionBox.classList.toggle("is-collapsed", c);
   }
   const setSheet = (next: SheetState): void => {
@@ -604,6 +626,7 @@ export function detailView(ctx: Ctx, ref: PaneRef): View {
     let startY: number | null = null;
     const drag = (el: HTMLElement): void => {
       el.addEventListener("pointerdown", (ev) => {
+        sheetDragged = false; // a drag that hid its own button never gets a click to clear this
         startY = ev.clientY;
         el.setPointerCapture?.(ev.pointerId);
       });
@@ -927,7 +950,10 @@ export function detailView(ctx: Ctx, ref: PaneRef): View {
   const paint = (): void => {
     const p = pane();
     // the agent started, finished or changed: an empty conversation may have appeared
-    const sig = `${status()}|${p?.kind ?? ""}`;
+    const st = status();
+    if (lastStatus === "waiting" && st !== "waiting") sheetEpoch++;
+    lastStatus = st;
+    const sig = `${st}|${p?.kind ?? ""}`;
     if (sig !== paneSig) {
       if (paneSig !== "") conv = kick(conv);
       paneSig = sig;
@@ -1032,6 +1058,7 @@ export function detailView(ctx: Ctx, ref: PaneRef): View {
       if (!c.cmd || !remote) return t("res.failed");
       const parse = (r: ReplyResult): string => resultText(r, r.ok ? parseResultData(r.data, ["sent", "stale", "gone", "failed"]) : null);
       const r = await remote.request(c.cmd, { onUnconfirmed: () => progress(t("res.unconfirmed")), onLate: (l) => report(parse(l), true) });
+      sheetEpoch++; // whatever follows is a new prompt, even if it reads the same
       return parse(r);
     });
 
@@ -1509,7 +1536,7 @@ export function detailView(ctx: Ctx, ref: PaneRef): View {
     if (ev.key === "Escape" && !sheet.hidden) {
       closeSheet();
       plusBtn.focus();
-    } else if (ev.key === "Escape" && !questionBox.hidden && !sheetState.collapsed && !ev.defaultPrevented) {
+    } else if (ev.key === "Escape" && !questionBox.hidden && !sheetState.collapsed && !ev.defaultPrevented && !(ev.target instanceof HTMLTextAreaElement)) {
       // collapses the sheet; answers nothing
       setSheet(sheetCollapse(sheetState));
     }
@@ -1627,17 +1654,22 @@ export function detailView(ctx: Ctx, ref: PaneRef): View {
   // the chat polls once a second while the agent works, every two otherwise (backs off on busy);
   // the screen / status poll keeps its own two-second beat
   let pollTimer: ReturnType<typeof setTimeout> | null = null;
-  let lastPeekAt = performance.now();
+  let peekTimer: ReturnType<typeof setTimeout> | null = null;
+  // neither loop runs while the page is hidden; onVisible restarts them
   const loop = (): void => {
-    if (destroyed) return;
+    pollTimer = null;
+    if (destroyed || document.hidden) return;
     void pollChat();
-    if (performance.now() - lastPeekAt >= POLL_MS - 50) {
-      lastPeekAt = performance.now();
-      void pollPeek();
-    }
-    pollTimer = setTimeout(loop, chatPollMs({ status: status(), softFails: conv.softFails, hidden: document.hidden }));
+    pollTimer = setTimeout(loop, chatPollMs({ status: status(), softFails: conv.softFails, hidden: false }));
+  };
+  const peekLoop = (): void => {
+    peekTimer = null;
+    if (destroyed || document.hidden) return;
+    void pollPeek();
+    peekTimer = setTimeout(peekLoop, POLL_MS);
   };
   pollTimer = setTimeout(loop, POLL_MS);
+  peekTimer = setTimeout(peekLoop, POLL_MS);
   const sinceTimer = setInterval(() => {
     if (!remote || !isOnline(remote.state)) return;
     paint();
@@ -1647,6 +1679,8 @@ export function detailView(ctx: Ctx, ref: PaneRef): View {
     if (!document.hidden) {
       void pollNow();
       pictureStore.wake();
+      if (!pollTimer) pollTimer = setTimeout(loop, chatPollMs({ status: status(), softFails: conv.softFails, hidden: false }));
+      if (!peekTimer) peekTimer = setTimeout(peekLoop, POLL_MS);
     }
   };
   document.addEventListener("visibilitychange", onVisible);
@@ -1662,6 +1696,8 @@ export function detailView(ctx: Ctx, ref: PaneRef): View {
       unsub();
       if (pollTimer) clearTimeout(pollTimer);
       sheetObserver?.disconnect();
+      removeEventListener("resize", syncSheetSpace);
+      if (peekTimer) clearTimeout(peekTimer);
       clearInterval(sinceTimer);
       for (const tm of [confirmTimer, bubbleTimer, fadeTimer, wakeTimer, ...kickTimers]) if (tm) clearTimeout(tm);
       kickTimers.clear();

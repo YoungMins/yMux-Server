@@ -207,6 +207,7 @@ export const ko: Dict = {
   "sheet.more": "더 보기",
   "sheet.less": "접기",
   "chat.newMessages": "새 메시지",
+  "sheet.expand": "질문 펼치기",
 };
 
 export const ja: Dict = {
@@ -416,6 +417,7 @@ export const ja: Dict = {
   "sheet.more": "もっと見る",
   "sheet.less": "閉じる",
   "chat.newMessages": "新着メッセージ",
+  "sheet.expand": "質問を開く",
 };
 
 export const zh: Dict = {
@@ -625,6 +627,7 @@ export const zh: Dict = {
   "sheet.more": "更多",
   "sheet.less": "收起",
   "chat.newMessages": "新消息",
+  "sheet.expand": "展开问题",
 };
 
 export const hi: Dict = {
@@ -834,4 +837,5 @@ export const hi: Dict = {
   "sheet.more": "और देखें",
   "sheet.less": "कम देखें",
   "chat.newMessages": "नए संदेश",
+  "sheet.expand": "प्रश्न दिखाएँ",
 };

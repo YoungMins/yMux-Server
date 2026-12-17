@@ -207,6 +207,7 @@ export const ru: Dict = {
   "sheet.more": "Ещё",
   "sheet.less": "Свернуть",
   "chat.newMessages": "Новые сообщения",
+  "sheet.expand": "Показать вопрос",
 };
 
 export const tr: Dict = {
@@ -416,6 +417,7 @@ export const tr: Dict = {
   "sheet.more": "Daha fazla",
   "sheet.less": "Daha az",
   "chat.newMessages": "Yeni mesajlar",
+  "sheet.expand": "Soruyu göster",
 };
 
 export const de: Dict = {
@@ -625,6 +627,7 @@ export const de: Dict = {
   "sheet.more": "Mehr",
   "sheet.less": "Weniger",
   "chat.newMessages": "Neue Nachrichten",
+  "sheet.expand": "Frage anzeigen",
 };
 
 export const vi: Dict = {
@@ -834,4 +837,5 @@ export const vi: Dict = {
   "sheet.more": "Xem thêm",
   "sheet.less": "Thu gọn",
   "chat.newMessages": "Tin nhắn mới",
+  "sheet.expand": "Hiện câu hỏi",
 };

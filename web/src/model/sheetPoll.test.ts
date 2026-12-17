@@ -7,7 +7,7 @@ import { SOFT_BACKOFF_MS } from "./conversation";
 describe("question sheet state", () => {
   it("starts expanded for the first question", () => {
     const s = sheetObserve(noSheet, "m1", "Q A");
-    expect(s).toEqual({ menuId: "m1", content: "Q A", collapsed: false });
+    expect(s).toEqual({ menuId: "m1", content: "Q A", collapsed: false, epoch: 0 });
   });
   it("stays collapsed across polls with the same menu id", () => {
     let s = sheetObserve(noSheet, "m1", "Q A");
@@ -18,13 +18,23 @@ describe("question sheet state", () => {
   it("auto-expands when a new question (new id, new content) appears", () => {
     let s = sheetCollapse(sheetObserve(noSheet, "m1", "Q A"));
     s = sheetObserve(s, "m2", "Q B");
-    expect(s).toEqual({ menuId: "m2", content: "Q B", collapsed: false });
+    expect(s).toEqual({ menuId: "m2", content: "Q B", collapsed: false, epoch: 0 });
   });
   it("a re-minted id for the same question does not re-expand", () => {
     const s = sheetCollapse(sheetObserve(noSheet, "m1", "Q A"));
     const next = sheetObserve(s, "m2", "Q A");
     expect(next.collapsed).toBe(true);
     expect(next.menuId).toBe("m2");
+  });
+  it("an identical question that is a NEW prompt (epoch moved) expands; a re-minted id in the same epoch does not", () => {
+    let s = sheetCollapse(sheetObserve(noSheet, "m1", "Q A", 0));
+    expect(sheetObserve(s, "m2", "Q A", 0).collapsed).toBe(true);
+    s = sheetObserve(s, "m2", "Q A", 1);
+    expect(s).toEqual({ menuId: "m2", content: "Q A", collapsed: false, epoch: 1 });
+    // the gap itself carries the epoch too
+    const gone = sheetObserve(sheetCollapse(s), null, "", 2);
+    expect(gone.menuId).toBe("");
+    expect(sheetObserve(gone, "m3", "Q A", 2).collapsed).toBe(false);
   });
   it("forgets the menu when none is up, then expands the next one", () => {
     let s = sheetCollapse(sheetObserve(noSheet, "m1", "Q A"));

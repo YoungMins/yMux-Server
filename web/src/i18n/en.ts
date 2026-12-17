@@ -205,6 +205,7 @@ export const en = {
   "sheet.more": "More",
   "sheet.less": "Less",
   "chat.newMessages": "New messages",
+  "sheet.expand": "Show question",
 } as const;
 
 export type Key = keyof typeof en;

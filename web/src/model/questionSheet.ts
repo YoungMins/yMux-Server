@@ -7,9 +7,11 @@ export interface SheetState {
   /** What that menu asked (question + option labels), to tell a re-minted id from a new question. */
   content: string;
   collapsed: boolean;
+  /** The caller's prompt generation when it was seen (see `sheetObserve`). */
+  epoch: number;
 }
 
-export const noSheet: SheetState = { menuId: "", content: "", collapsed: false };
+export const noSheet: SheetState = { menuId: "", content: "", collapsed: false, epoch: 0 };
 
 /**
  * One look at the pane's menu. `menuId` null = no menu up (the next one starts expanded).
@@ -17,11 +19,13 @@ export const noSheet: SheetState = { menuId: "", content: "", collapsed: false }
  * mints a fresh id for the very same question (the id follows input and status generations) keeps
  * the user's choice, so a collapsed sheet is not thrown open while they read or type.
  */
-export function sheetObserve(s: SheetState, menuId: string | null, content: string): SheetState {
-  if (menuId === null) return s.menuId === "" && !s.collapsed ? s : noSheet;
+export function sheetObserve(s: SheetState, menuId: string | null, content: string, epoch = 0): SheetState {
+  if (menuId === null) return s.menuId === "" && !s.collapsed ? s : { ...noSheet, epoch };
+  // a new prompt even when it reads the same: the pane left "waiting" or an answer went out since
+  if (epoch !== s.epoch) return { menuId, content, collapsed: false, epoch };
   if (menuId === s.menuId) return s;
   if (s.menuId !== "" && content === s.content) return { ...s, menuId };
-  return { menuId, content, collapsed: false };
+  return { menuId, content, collapsed: false, epoch };
 }
 
 export const sheetCollapse = (s: SheetState): SheetState => (s.collapsed ? s : { ...s, collapsed: true });

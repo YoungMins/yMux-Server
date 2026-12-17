@@ -207,6 +207,7 @@ export const es: Dict = {
   "sheet.more": "Más",
   "sheet.less": "Menos",
   "chat.newMessages": "Mensajes nuevos",
+  "sheet.expand": "Mostrar la pregunta",
 };
 
 export const fr: Dict = {
@@ -416,6 +417,7 @@ export const fr: Dict = {
   "sheet.more": "Plus",
   "sheet.less": "Moins",
   "chat.newMessages": "Nouveaux messages",
+  "sheet.expand": "Afficher la question",
 };
 
 export const ar: Dict = {
@@ -625,6 +627,7 @@ export const ar: Dict = {
   "sheet.more": "المزيد",
   "sheet.less": "أقل",
   "chat.newMessages": "رسائل جديدة",
+  "sheet.expand": "إظهار السؤال",
 };
 
 export const pt: Dict = {
@@ -834,4 +837,5 @@ export const pt: Dict = {
   "sheet.more": "Mais",
   "sheet.less": "Menos",
   "chat.newMessages": "Novas mensagens",
+  "sheet.expand": "Mostrar a pergunta",
 };
