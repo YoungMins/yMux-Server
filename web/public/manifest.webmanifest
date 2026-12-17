@@ -1,12 +1,13 @@
 {
   "name": "yMux Remote",
   "short_name": "yMux",
+  "description": "Watch and answer your yMux AI agents from your phone.",
   "id": "./",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
-  "background_color": "#ffffff",
-  "theme_color": "#ffffff",
+  "background_color": "#101216",
+  "theme_color": "#101216",
   "icons": [
     { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
     { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Peek } from "../protocol/messages";
-import { formSteps, menuChoices } from "./menu";
+import { fillPlaceholderText, formSteps, menuChoices, visibleChoices } from "./menu";
 
 const PANE = "01234567-89ab-4cde-8f01-23456789abcd";
 const peek = (over: Partial<Peek> = {}): Peek => ({
@@ -48,5 +48,25 @@ describe("formSteps", () => {
   it("the answer buttons are unchanged by the form flags", () => {
     const c = menuChoices(PANE, peek({ form: { next: true, back: true } }), true, false);
     expect(c.map((x) => x.cmd?.op)).toEqual(["answer", "answer"]);
+  });
+});
+describe("free-text row with the field shown", () => {
+  const single = peek({
+    menu: [
+      { n: 1, label: "Red", selected: true, input: false },
+      { n: 2, label: "Blue", selected: false, input: false },
+      { n: 3, label: "Type something else.", selected: false, input: true },
+    ],
+    fill: true,
+  });
+  it("drops the disabled free-text button, keeping the others numbered as they were", () => {
+    const choices = menuChoices(PANE, single, true, false);
+    const shown = visibleChoices(choices, true);
+    expect(shown.map((c) => c.option.n)).toEqual([1, 2]);
+    expect(visibleChoices(choices, false).map((c) => c.option.n)).toEqual([1, 2, 3]);
+  });
+  it("labels the field with the row's own text", () => {
+    expect(fillPlaceholderText(menuChoices(PANE, single, true, false))).toBe("Type something else");
+    expect(fillPlaceholderText(menuChoices(PANE, peek(), true, false))).toBeNull();
   });
 });

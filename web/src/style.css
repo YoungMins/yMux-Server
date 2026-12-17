@@ -560,8 +560,8 @@ a {
 }
 
 .seg__btn {
-  min-width: 0;
-  min-height: 34px;
+  min-width: var(--tap);
+  min-height: var(--tap);
   padding: 0 12px;
   border: 0;
   border-radius: 999px;
@@ -601,7 +601,7 @@ a {
 
 .chat__older {
   align-self: center;
-  min-height: 36px;
+  min-height: var(--tap);
   padding: 0 16px;
   border: 1px solid var(--line);
   border-radius: 999px;
@@ -760,7 +760,7 @@ a {
 }
 
 .pic__btn {
-  min-height: 36px;
+  min-height: var(--tap);
   padding: 0 16px;
   border: 1px solid var(--line);
   border-radius: 999px;
@@ -1249,21 +1249,24 @@ a {
   top: 2px;
   right: 2px;
   display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 24px;
-  height: 24px;
+  align-items: flex-start;
+  justify-content: flex-end;
+  width: var(--tap);
+  height: var(--tap);
   padding: 0;
   border: 0;
-  border-radius: 50%;
-  background: rgba(0, 0, 0, 0.6);
+  background: transparent;
   color: #fff;
   cursor: pointer;
 }
 
 .thumb__x .icon {
+  box-sizing: content-box;
   width: 16px;
   height: 16px;
+  padding: 4px;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.6);
 }
 
 .thumb__x:disabled {
@@ -1271,7 +1274,7 @@ a {
 }
 
 .attach__cancel {
-  min-height: 36px;
+  min-height: var(--tap);
   padding: 0 12px;
   border: 1px solid var(--line);
   border-radius: 18px;
@@ -1295,6 +1298,16 @@ a {
   flex: 1;
   width: auto;
   text-align: center;
+}
+
+.formstep--ghost {
+  border-color: transparent;
+  background: transparent;
+  color: var(--muted);
+}
+
+.formstep--ghost:not(:disabled):hover {
+  background: var(--raised);
 }
 
 .formhint {
@@ -1376,13 +1389,13 @@ a {
 
 .fchip__x {
   position: absolute;
-  top: 4px;
-  right: 4px;
+  top: 0;
+  right: 0;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 28px;
-  height: 28px;
+  width: var(--tap);
+  height: var(--tap);
   padding: 0;
   border: 0;
   border-radius: 50%;

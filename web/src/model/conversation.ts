@@ -170,7 +170,20 @@ export function groupRows(list: readonly ChatItem[]): Row[] {
   return rows;
 }
 
-/** "chat" only while there is a conversation to show; before the first reply it is "screen". */
+/**
+ * While a question card is up, the conversation's pending `AskUserQuestion` tool pill (the last
+ * one in the run of tool items at the very end) is the same question: leave that one item out.
+ */
+export function withoutAskPill(list: readonly ChatItem[], cardUp: boolean): readonly ChatItem[] {
+  if (!cardUp) return list;
+  for (let i = list.length - 1; i >= 0 && list[i]!.role === "tool"; i--) {
+    if (/^AskUserQuestion\b/.test(list[i]!.text)) return [...list.slice(0, i), ...list.slice(i + 1)];
+  }
+  return list;
+}
+
+/** "chat" only while there is a conversation to show;
+ before the first reply it is "screen". */
 export const viewMode = (c: Conversation): "chat" | "screen" => (!c.unsupported && c.loaded && c.conv !== "" ? "chat" : "screen");
 
 export function markUnsupported(c: Conversation): Conversation {

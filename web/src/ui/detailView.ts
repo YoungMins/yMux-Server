@@ -14,6 +14,7 @@ import {
   kick,
   markUnsupported,
   newConversation,
+  withoutAskPill,
   fallsBackToScreen,
   isHardFailure,
   noteFailure,
@@ -27,7 +28,7 @@ import {
 import { markNoChat, noChatNow, type NoChat } from "../model/chatSupport";
 import { afterOlderReply, afterOlderSoftFailure, decide, idle, sent, tap, throttleMs, type Sched } from "../model/chatSchedule";
 import { desktopName } from "../model/desktops";
-import { fillDraftKey, fillField, formSteps, isMultiSelect, menuChoices, type Choice } from "../model/menu";
+import { fillDraftKey, fillField, fillPlaceholderText, formSteps, isMultiSelect, menuChoices, visibleChoices, type Choice } from "../model/menu";
 import { formatSince } from "../model/panes";
 import { PictureStore } from "../model/pictureStore";
 import { scrollCorrection } from "../model/scrollKeep";
@@ -188,6 +189,8 @@ export function detailView(ctx: Ctx, ref: PaneRef): View {
   let loadingOlder = false;
   let anchor: { height: number; top: number } | null = null;
   let paintedRev = -1;
+  /** Whether the question card was up when the conversation was last drawn (its pill is left out then). */
+  let paintedCard = false;
   const kickTimers = new Set<ReturnType<typeof setTimeout>>();
   let wakeTimer: ReturnType<typeof setTimeout> | null = null;
   let wakePoll = false;
@@ -381,6 +384,7 @@ export function detailView(ctx: Ctx, ref: PaneRef): View {
     const multi = isMultiSelect(peek);
     // The signature includes the menu id: buttons are rebuilt (and rebound) whenever it changes.
     const steps = formSteps(paneId, peek, canRespond, busy);
+    fillInput.placeholder = (fillOn && fillPlaceholderText(choices)) || t("detail.fillPlaceholder");
     const sig = JSON.stringify([choices.map((c) => c.option), peek?.menuId ?? "", canRespond, busy, peek?.question ?? [], peek?.form ?? null, fillOn, multi]);
     if (sig === optionsSig) return;
     optionsSig = sig;
@@ -388,7 +392,7 @@ export function detailView(ctx: Ctx, ref: PaneRef): View {
     setChildren(
       questionBox,
       ...(q.length ? [h("h2", { class: "qcard__label" }, t("detail.question")), ...q.map((line) => h("p", { class: "q" }, line))] : []),
-      ...choices.map((c) => {
+      ...visibleChoices(choices, fillOn).map((c) => {
         const o = c.option;
         return h(
           "div",
@@ -407,7 +411,7 @@ export function detailView(ctx: Ctx, ref: PaneRef): View {
             ? h(
                 "span",
                 { class: "muted" },
-                t(c.note === "input" ? (fillOn ? "detail.fillNote" : multi ? "detail.fillMulti" : "detail.inputNote") : "detail.tooHighNote"),
+                t(c.note === "input" ? (multi ? "detail.fillMulti" : "detail.inputNote") : "detail.tooHighNote"),
               )
             : null,
         );
@@ -416,16 +420,21 @@ export function detailView(ctx: Ctx, ref: PaneRef): View {
       ...(steps ? formStepsRow(steps) : []),
     );
     questionBox.hidden = q.length === 0 && choices.length === 0;
+    if (paintedCard !== !questionBox.hidden) {
+      paintedRev = -1;
+      if (!chat.hidden) paintChat();
+    }
   };
 
   /** The hint and the Back / Next buttons under a question form (only when `peek` reported `form`). */
   const formStepsRow = (s: NonNullable<ReturnType<typeof formSteps>>): HTMLElement[] => {
     const out: HTMLElement[] = [];
     if (s.hint) out.push(h("p", { class: "muted formhint" }, t(s.hint === "multi" ? "detail.formMulti" : "detail.formNone")));
+    const nextLabel = t("detail.formNext");
     const btn = (label: string, cmd: Cmd | null): HTMLElement | null =>
-      cmd ? h("button", { class: "optbtn formstep", type: "button", disabled: s.disabled, onclick: () => void formStep(cmd) }, label) : null;
-    const back = btn(`◀ ${t("detail.formBack")}`, s.back);
-    const next = btn(`${t("detail.formNext")} ▶`, s.next);
+      cmd ? h("button", { class: `optbtn formstep${label === nextLabel ? " optbtn--primary" : " formstep--ghost"}`, type: "button", disabled: s.disabled, onclick: () => void formStep(cmd) }, label) : null;
+    const back = btn(t("detail.formBack"), s.back);
+    const next = btn(nextLabel, s.next);
     if (back || next) out.push(h("div", { class: "formsteps" }, ...(back ? [back] : []), ...(next ? [next] : [])));
     return out;
   };
@@ -481,7 +490,8 @@ export function detailView(ctx: Ctx, ref: PaneRef): View {
   const paintChat = (): void => {
     if (paintedRev !== conv.rev) {
       paintedRev = conv.rev;
-      const list = convItems(conv);
+      paintedCard = !questionBox.hidden;
+      const list = withoutAskPill(convItems(conv), paintedCard);
       const live = new Set(list.map((i) => i.id));
       if (shownConv !== conv.conv) {
         shownConv = conv.conv;

@@ -29,6 +29,16 @@ export function menuChoices(paneId: string, peek: Peek | null, canRespond: boole
   });
 }
 
+/** The options to render: with the field shown, the free-text row is the field itself, not a button. */
+export const visibleChoices = (choices: readonly Choice[], fillOn: boolean): Choice[] =>
+  fillOn ? choices.filter((c) => c.note !== "input") : [...choices];
+
+/** The field's placeholder: the free-text row's own text (without its number's dot or trailing stop), else null. */
+export function fillPlaceholderText(choices: readonly Choice[]): string | null {
+  const label = choices.find((c) => c.note === "input")?.option.label.replace(/[\s.…。]+$/u, "").trim();
+  return label ? label : null;
+}
+
 export type FillProblem = "blank" | "long" | "digit" | "bang";
 
 /** Why the desktop would refuse this text for `fill` (mirrors its rules), else null. */

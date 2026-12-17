@@ -20,6 +20,7 @@ import {
   nextRequest,
   olderRequest,
   viewMode,
+  withoutAskPill,
   type Conversation,
 } from "./conversation";
 
@@ -409,5 +410,22 @@ describe("conversation: empty and unsupported", () => {
   });
   it("starts unsupported when told so", () => {
     expect(newConversation(true).unsupported).toBe(true);
+  });
+});
+
+describe("withoutAskPill", () => {
+  const tool = (id: number, text: string): ChatItem => ({ ...it_(id, "tool"), text });
+  const list = [it_(1, "user"), tool(2, "Read: a.ts"), tool(3, "AskUserQuestion: colours")];
+  it("hides the pending question's pill only while the card is up", () => {
+    expect(withoutAskPill(list, true).map((i) => i.id)).toEqual(["1", "2"]);
+    expect(withoutAskPill(list, false)).toBe(list);
+  });
+  it("leaves an answered question's pill (an assistant message follows it) alone", () => {
+    const answered = [...list, it_(4, "assistant")];
+    expect(withoutAskPill(answered, true)).toBe(answered);
+  });
+  it("removes only the last of two", () => {
+    const two = [tool(1, "AskUserQuestion"), it_(2, "user"), tool(3, "AskUserQuestion")];
+    expect(withoutAskPill(two, true).map((i) => i.id)).toEqual(["1", "2"]);
   });
 });
