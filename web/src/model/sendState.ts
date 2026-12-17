@@ -29,3 +29,23 @@ export const offersRetry = (s: SendState | null): boolean => s === "failed";
 
 /** A failed state stays until the user acts; the others may fade. */
 export const mayFade = (s: SendState | null): boolean => s !== "failed" && s !== "sending";
+
+export interface Tracked {
+  /** Which send this state belongs to (a counter the screen bumps per send). */
+  id: number;
+  state: SendState;
+}
+
+/** `nextSendState` for a screen with several sends over time: an event tagged with an older id is ignored. */
+export function trackSend(cur: Tracked | null, id: number, ev: SendEvent): Tracked | null {
+  if (ev.kind === "start") return { id, state: "sending" };
+  if (!cur || cur.id !== id) return cur;
+  return { id, state: nextSendState(cur.state, ev) ?? cur.state };
+}
+
+/** The composer's text after Retry: the failed text is never lost, never duplicated, never overwrites typing. */
+export function refillComposer(current: string, sent: string): string {
+  if (current.trim() === "") return sent;
+  if (current.includes(sent)) return current;
+  return `${current}\n\n${sent}`;
+}

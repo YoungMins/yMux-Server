@@ -30,13 +30,13 @@ export function pruneOpen(open: ReadonlySet<string>, live: ReadonlySet<string>):
 }
 
 /**
- * The one tool item that shows a spinner: the last named item, only while the agent works and the
+ * The one tool item that shows a spinner: the newest item of the conversation, only while the agent works and the
  * conversation ends with tool items (anything after them means they are done).
  */
 export function runningToolId(rows: readonly Row[], working: boolean): string | null {
   if (!working) return null;
   const last = rows[rows.length - 1];
   if (!last || last.kind !== "tools") return null;
-  const named = last.items.filter((it) => it.text !== "");
-  return named[named.length - 1]?.id ?? null;
+  const newest = last.items[last.items.length - 1];
+  return newest && newest.text !== "" ? newest.id : null;
 }

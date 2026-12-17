@@ -30,7 +30,7 @@ import { afterOlderReply, afterOlderSoftFailure, decide, idle, sent, tap, thrott
 import { desktopName } from "../model/desktops";
 import { fillDraftKey, fillField, fillPlaceholderText, formSteps, isMultiSelect, menuChoices, parseCheckbox, visibleChoices, type Choice } from "../model/menu";
 import { connGate } from "../model/connGate";
-import { mayFade, nextSendState, offersRetry, type SendEvent, type SendState } from "../model/sendState";
+import { mayFade, offersRetry, refillComposer, trackSend, type SendEvent, type Tracked } from "../model/sendState";
 import { groupKey, itemKey, pruneOpen, runningToolId, toggleOpen, toolKeys } from "../model/toolRows";
 import { formatSince } from "../model/panes";
 import { PictureStore } from "../model/pictureStore";
@@ -154,7 +154,10 @@ export function detailView(ctx: Ctx, ref: PaneRef): View {
   let placeholder = "";
   /** The running action is a send: its result belongs on the bubble, not in the note. */
   let bubbleOwned = false;
-  let sendState: SendState | null = null;
+  /** The state of the latest send, tagged with its number: a late reply of an older send never touches it. */
+  let sendTrack: Tracked | null = null;
+  let sendSeq = 0;
+  const sendState = (): Tracked["state"] | null => sendTrack?.state ?? null;
   let sentText = "";
   const retryBtn = h("button", { class: "bubble__retry", type: "button" }, t("action.retry"));
   retryBtn.hidden = true;
@@ -240,6 +243,7 @@ export function detailView(ctx: Ctx, ref: PaneRef): View {
         role: "menuitem",
         onclick: () => {
           closeSheet();
+          plusBtn.focus();
           if (!busy) input.click();
         },
       },
@@ -259,6 +263,16 @@ export function detailView(ctx: Ctx, ref: PaneRef): View {
     icon("plus"),
   );
   const form = h("form", { class: "composer" }, plusBtn, textarea, action, sheet, fileInput, cameraInput, anyInput);
+  const sheetButtons = (): HTMLButtonElement[] => [photoItem, cameraItem, fileItem].filter((b) => !b.hidden);
+  sheet.addEventListener("keydown", (ev) => {
+    if (ev.key !== "ArrowDown" && ev.key !== "ArrowUp") return;
+    const list = sheetButtons();
+    if (list.length === 0) return;
+    ev.preventDefault();
+    const i = list.indexOf(document.activeElement as HTMLButtonElement);
+    const step = ev.key === "ArrowDown" ? 1 : -1;
+    list[(i + step + list.length) % list.length]!.focus();
+  });
   function closeSheet(): void {
     sheet.hidden = true;
     plusBtn.setAttribute("aria-expanded", "false");
@@ -790,7 +804,9 @@ export function detailView(ctx: Ctx, ref: PaneRef): View {
       placeholder = ph;
       textarea.placeholder = ph;
     }
-    textarea.disabled = !gate.composerEnabled;
+    // read-only, not disabled: a brief reconnect must not drop the keyboard or an IME composition
+    textarea.readOnly = !gate.composerEnabled;
+    textarea.setAttribute("aria-disabled", String(!gate.composerEnabled));
     gone.hidden = !(remote?.state.panes && !p);
 
     paintBody();
@@ -838,7 +854,7 @@ export function detailView(ctx: Ctx, ref: PaneRef): View {
     if (reportTarget(bubbleOwned, !bubble.hidden) === "bubble") {
       const s = bubble.querySelector(".bubble__state");
       if (s) s.textContent = text;
-      if (final && mayFade(sendState)) settleBubble();
+      if (final && mayFade(sendState())) settleBubble();
       message = "";
       paintNote();
     } else {
@@ -938,7 +954,6 @@ export function detailView(ctx: Ctx, ref: PaneRef): View {
     if (fadeTimer) clearTimeout(fadeTimer);
     bubble.hidden = false;
     bubble.classList.remove("bubble--fade");
-    sentText = text;
     setChildren(
       bubble,
       h("span", { class: "bubble__text" }, text.length > 400 ? `${text.slice(0, 400)}…` : text),
@@ -948,20 +963,19 @@ export function detailView(ctx: Ctx, ref: PaneRef): View {
     scroll.scrollTop = scroll.scrollHeight;
   };
   /** The sent message's own state (sending / sent / queued / unsure / failed) from the prompt's result codes. */
-  const setSend = (ev: SendEvent): void => {
-    sendState = nextSendState(sendState, ev);
-    bubble.dataset.state = sendState ?? "";
-    retryBtn.hidden = !offersRetry(sendState);
+  const setSend = (id: number, ev: SendEvent): void => {
+    sendTrack = trackSend(sendTrack, id, ev);
+    bubble.dataset.state = sendState() ?? "";
+    retryBtn.hidden = !offersRetry(sendState());
   };
   // Retry never sends again by itself: it puts the text back in the composer for the user to send.
   retryBtn.addEventListener("click", () => {
-    if (textarea.value.trim() === "" && atts.length + fileAtts.length === 0) {
-      textarea.value = sentText;
-      grow();
-    }
+    // typing is never overwritten and the failed text is never dropped: it is added to what is there
+    textarea.value = refillComposer(textarea.value, sentText);
+    grow();
     if (bubbleTimer) clearTimeout(bubbleTimer);
     bubble.hidden = true;
-    sendState = null;
+    sendTrack = null;
     paintAction();
     paintNote();
     textarea.focus();
@@ -1268,10 +1282,12 @@ export function detailView(ctx: Ctx, ref: PaneRef): View {
     if ((!text.trim() && !hasAttach) || addsRunning > 0 || !remote || composerMode(text, status(), cap(), ready() && !busy, hasAttach) !== "send") return;
     const queue = shouldQueue(status());
     showBubble(text || t("detail.attach"), t("res.sending"));
-    setSend({ kind: "start" });
+    sentText = text;
+    const id = ++sendSeq;
+    setSend(id, { kind: "start" });
     // stopped before the prompt went out: the message failed with this line
     const stopped = (line: string): string => {
-      setSend({ kind: "stopped" });
+      setSend(id, { kind: "stopped" });
       return line;
     };
     void act(async (progress) => {
@@ -1290,12 +1306,13 @@ export function detailView(ctx: Ctx, ref: PaneRef): View {
       const r = await remote.request(promptCmd(paneId, text, queue, ids, fileIds), {
         onUnconfirmed: () => progress(t("res.unconfirmed")),
         onLate: (l) => {
-          setSend({ kind: "reply", r: l, result: l.ok ? parseResultData(l.data, PROMPT_RESULTS) : null });
+          if (id !== sendSeq) return; // a newer send owns the bubble now
+          setSend(id, { kind: "reply", r: l, result: l.ok ? parseResultData(l.data, PROMPT_RESULTS) : null });
           report(resultText(l, l.ok ? parseResultData(l.data, PROMPT_RESULTS) : null), true);
         },
       });
       const result = r.ok ? parseResultData(r.data, PROMPT_RESULTS) : null;
-      setSend({ kind: "reply", r, result });
+      setSend(id, { kind: "reply", r, result });
       const fate = afterPrompt(r, result);
       if (fate.ids === "forget") {
         // an upload id is single use: the next send uploads the pictures and files again
@@ -1332,9 +1349,10 @@ export function detailView(ctx: Ctx, ref: PaneRef): View {
   });
   connRetry.addEventListener("click", () => remote?.reconnectNow());
   plusBtn.addEventListener("click", () => {
-    if (busy || textarea.disabled) return;
+    if (busy || plusBtn.disabled) return;
     sheet.hidden = !sheet.hidden;
     plusBtn.setAttribute("aria-expanded", String(!sheet.hidden));
+    if (!sheet.hidden) sheetButtons()[0]?.focus();
   });
   const onDocPointer = (ev: Event): void => {
     if (!sheet.hidden && ev.target instanceof Node && !sheet.contains(ev.target) && !plusBtn.contains(ev.target)) closeSheet();

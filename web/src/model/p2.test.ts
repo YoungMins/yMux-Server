@@ -4,7 +4,7 @@ import { COULD_NOT_CONFIRM, DELIVERED_UNKNOWN, NOT_DELIVERED } from "../protocol
 import { connGate, type ConnLike } from "./connGate";
 import { groupRows } from "./conversation";
 import { isMultiSelect, parseCheckbox } from "./menu";
-import { mayFade, nextSendState, offersRetry } from "./sendState";
+import { mayFade, nextSendState, offersRetry, refillComposer, trackSend } from "./sendState";
 import { groupKey, itemKey, pruneOpen, runningToolId, toggleOpen, toolKeys } from "./toolRows";
 
 describe("parseCheckbox", () => {
@@ -53,7 +53,8 @@ describe("tool rows", () => {
     expect([...toolKeys(groupRows([item("5", "tool", "Edit x")]))]).toEqual([itemKey("5")]);
   });
   it("the spinner is on the last named tool item, only while working and only at the end", () => {
-    expect(runningToolId(rows, true)).toBe("3");
+    expect(runningToolId(rows, true)).toBeNull(); // the newest item has no name: nothing to spin
+    expect(runningToolId(groupRows([item("2", "tool", "Read a"), item("3", "tool", "Bash ls")]), true)).toBe("3");
     expect(runningToolId(rows, false)).toBeNull();
     expect(runningToolId(groupRows([item("1", "tool", "Bash"), item("2", "assistant", "done")]), true)).toBeNull();
     expect(runningToolId([], true)).toBeNull();
@@ -114,5 +115,29 @@ describe("send state", () => {
     expect(mayFade("queued")).toBe(true);
     expect(mayFade("failed")).toBe(false);
     expect(mayFade("sending")).toBe(false);
+  });
+});
+
+describe("send tracking", () => {
+  const ok = { ok: true, data: {} } as ReplyResult;
+  const reply = (result: string) => ({ kind: "reply", r: ok, result }) as const;
+  it("a late reply for an older send does not settle the current one", () => {
+    let t = trackSend(null, 1, { kind: "start" });
+    t = trackSend(t, 2, { kind: "start" });
+    expect(trackSend(t, 1, reply("sent"))).toEqual({ id: 2, state: "sending" });
+    expect(trackSend(t, 1, { kind: "stopped" })).toEqual({ id: 2, state: "sending" });
+    expect(trackSend(t, 2, reply("sent"))).toEqual({ id: 2, state: "sent" });
+  });
+  it("ignores events when nothing was started", () => {
+    expect(trackSend(null, 1, reply("sent"))).toBeNull();
+  });
+});
+
+describe("refillComposer", () => {
+  it("fills an empty composer, keeps typing, and never duplicates", () => {
+    expect(refillComposer("", "hello")).toBe("hello");
+    expect(refillComposer("  ", "hello")).toBe("hello");
+    expect(refillComposer("hello", "hello")).toBe("hello");
+    expect(refillComposer("new text", "hello")).toBe("new text\n\nhello");
   });
 });
