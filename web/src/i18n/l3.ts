@@ -202,6 +202,11 @@ export const ru: Dict = {
   "computers.removeConfirm": "Нажмите ещё раз, чтобы удалить",
   "computers.add": "Добавить компьютер",
   "computers.addHint": "На этом компьютере откройте yMux, перейдите в Настройки, Удалённый сервер, Подключить телефон и отсканируйте показанный там QR-код.",
+  "sheet.waiting": "Вопрос ждёт ответа — нажмите, чтобы ответить",
+  "sheet.collapse": "Свернуть вопрос",
+  "sheet.more": "Ещё",
+  "sheet.less": "Свернуть",
+  "chat.newMessages": "Новые сообщения",
 };
 
 export const tr: Dict = {
@@ -406,6 +411,11 @@ export const tr: Dict = {
   "computers.removeConfirm": "Kaldırmak için tekrar dokunun",
   "computers.add": "Bilgisayar ekle",
   "computers.addHint": "O bilgisayarda yMux’u açın, Ayarlar, Uzak sunucu, Telefon eşleştir yolunu izleyin ve orada gösterilen QR kodunu tarayın.",
+  "sheet.waiting": "Soru bekliyor — yanıtlamak için dokunun",
+  "sheet.collapse": "Soruyu daralt",
+  "sheet.more": "Daha fazla",
+  "sheet.less": "Daha az",
+  "chat.newMessages": "Yeni mesajlar",
 };
 
 export const de: Dict = {
@@ -610,6 +620,11 @@ export const de: Dict = {
   "computers.removeConfirm": "Erneut tippen zum Entfernen",
   "computers.add": "Computer hinzufügen",
   "computers.addHint": "Öffne auf diesem Computer yMux, gehe zu Einstellungen, Remote-Server, Handy koppeln und scanne den dort angezeigten QR-Code.",
+  "sheet.waiting": "Frage wartet — zum Antworten tippen",
+  "sheet.collapse": "Frage einklappen",
+  "sheet.more": "Mehr",
+  "sheet.less": "Weniger",
+  "chat.newMessages": "Neue Nachrichten",
 };
 
 export const vi: Dict = {
@@ -814,4 +829,9 @@ export const vi: Dict = {
   "computers.removeConfirm": "Chạm lần nữa để xóa",
   "computers.add": "Thêm máy tính",
   "computers.addHint": "Trên máy tính đó, mở yMux, vào Cài đặt, Máy chủ từ xa, Ghép đôi điện thoại rồi quét mã QR hiển thị ở đó.",
+  "sheet.waiting": "Có câu hỏi đang chờ — chạm để trả lời",
+  "sheet.collapse": "Thu gọn câu hỏi",
+  "sheet.more": "Xem thêm",
+  "sheet.less": "Thu gọn",
+  "chat.newMessages": "Tin nhắn mới",
 };

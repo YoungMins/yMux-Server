@@ -2,7 +2,7 @@
 // that holds one carries the accessible name.
 const NS = "http://www.w3.org/2000/svg";
 
-export type IconName = "settings" | "back" | "send" | "stop" | "check" | "attach" | "close" | "file" | "plus" | "chevron" | "camera" | "image";
+export type IconName = "settings" | "back" | "send" | "stop" | "check" | "attach" | "close" | "file" | "plus" | "chevron" | "down" | "camera" | "image";
 
 type Shape = [tag: "path" | "circle" | "rect" | "line", attrs: Record<string, string>];
 
@@ -30,6 +30,7 @@ const SHAPES: Record<IconName, Shape[]> = {
     ["line", { x1: "5", y1: "12", x2: "19", y2: "12" }],
   ],
   chevron: [["path", { d: "M9 5l7 7-7 7" }]],
+  down: [["path", { d: "M12 5v14M6 13l6 6 6-6" }]],
   camera: [
     ["path", { d: "M4 8h3l1.5-2.5h7L17 8h3a.5.5 0 01.5.5V19a.5.5 0 01-.5.5H4a.5.5 0 01-.5-.5V8.5A.5.5 0 014 8z" }],
     ["circle", { cx: "12", cy: "13.5", r: "3.5" }],

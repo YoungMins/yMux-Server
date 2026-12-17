@@ -35,6 +35,9 @@ import { groupKey, itemKey, pruneOpen, runningToolId, toggleOpen, toolKeys } fro
 import { formatSince } from "../model/panes";
 import { PictureStore } from "../model/pictureStore";
 import { scrollCorrection } from "../model/scrollKeep";
+import { handleGesture, needsClamp, noSheet, sheetCollapse, sheetExpand, sheetObserve, sheetToggle, type SheetState } from "../model/questionSheet";
+import { chatPollMs } from "../model/pollRate";
+import { pinDecision } from "../model/pinDecision";
 import { newBudget } from "../model/pictures";
 import { paneKey, type PaneRef } from "../model/route";
 import { isOnline } from "../net/remote";
@@ -189,8 +192,11 @@ export function detailView(ctx: Ctx, ref: PaneRef): View {
     h("span", { class: "muted" }, t("detail.working")),
   );
   const jumpBtn = h("button", { class: "chat__older", type: "button", onclick: () => jumpToLatest() }, t("detail.jumpLatest"));
+  const newPill = h("button", { class: "newpill__btn", type: "button", onclick: () => toBottom(true) }, t("chat.newMessages"), " ", icon("down"));
+  const newPillWrap = h("div", { class: "newpill" }, newPill);
+  newPillWrap.hidden = true;
   const chat = h("div", { class: "chat" }, olderBtn, msgs, noneLine, workingRow, jumpBtn);
-  const scroll = h("div", { class: "scroll conv__scroll" }, gone, hint, tooOld, loadingLine, screen, chat, bubble);
+  const scroll = h("div", { class: "scroll conv__scroll" }, gone, hint, tooOld, loadingLine, screen, chat, bubble, newPillWrap);
 
   const btnConv = h("button", { class: "seg__btn", type: "button", onclick: () => setPref("conversation") }, t("detail.conversation"));
   const btnScreen = h("button", { class: "seg__btn", type: "button", onclick: () => setPref("screen") }, t("detail.screen"));
@@ -206,6 +212,10 @@ export function detailView(ctx: Ctx, ref: PaneRef): View {
   let paintedRev = -1;
   /** Whether a spinner was allowed on the last tool row when the conversation was last drawn. */
   let paintedWorking = false;
+  let shownIds = new Set<string>();
+  let shownLastLen = 0;
+  /** The next bottom pin follows new or growing items: scroll smoothly. */
+  let smoothNext = false;
   /** Whether the question card was up when the conversation was last drawn (its pill is left out then). */
   let paintedCard = false;
   const kickTimers = new Set<ReturnType<typeof setTimeout>>();
@@ -217,7 +227,19 @@ export function detailView(ctx: Ctx, ref: PaneRef): View {
   let openTools = new Set<string>();
   const cache = new Map<string, { sig: string; el: HTMLElement }>();
 
-  const questionBox = h("div", { class: "qcard" });
+  // The question sheet: pinned question, scrolling options, pinned fill field and Back / Next.
+  const sheetHandle = h("button", { class: "qsheet__handle", type: "button", "aria-expanded": "true", "aria-label": t("sheet.collapse") }, h("span", { "aria-hidden": "true" }));
+  const sheetHead = h("div", { class: "qsheet__head" });
+  const sheetOptions = h("div", { class: "qsheet__options" });
+  const sheetSteps = h("div", { class: "qsheet__steps" });
+  const sheetFoot = h("div", { class: "qsheet__foot" });
+  const sheetPanel = h("div", { class: "qsheet__panel" }, sheetHead, sheetOptions, sheetFoot);
+  const sheetBar = h("button", { class: "qsheet__bar", type: "button", "aria-expanded": "false" }, h("span", { class: "qsheet__dot", "aria-hidden": "true" }), h("span", null, t("sheet.waiting")));
+  sheetBar.hidden = true;
+  const questionBox = h("div", { class: "qsheet", role: "region", "aria-label": t("detail.question") }, sheetHandle, sheetPanel, sheetBar);
+  questionBox.hidden = true;
+  let sheetState: SheetState = noSheet;
+  let sheetDragged = false;
   const note = h("p", { class: "noteline", role: "status", "aria-live": "polite" });
   const accessLine = h("p", { class: "noteline noteline--solo" });
   const textarea = h("textarea", {
@@ -285,7 +307,7 @@ export function detailView(ctx: Ctx, ref: PaneRef): View {
   const stopLinkBtn = h("button", { class: "btn btn--quiet", type: "button" }, t("detail.linkStop"));
   const linkbar = h("div", { class: "linkbar" }, startLinkBtn, stopLinkBtn);
   linkbar.hidden = true;
-  const foot = h("div", { class: "conv__foot" }, questionBox, strip, linkbar, form, accessLine, note);
+  const foot = h("div", { class: "conv__foot" }, strip, linkbar, form, accessLine, note);
   const atts: Attachment[] = [];
   const fileAtts: FileAtt[] = [];
   let addsRunning = 0;
@@ -304,6 +326,7 @@ export function detailView(ctx: Ctx, ref: PaneRef): View {
     ),
     connBar,
     scroll,
+    questionBox,
     foot,
   );
 
@@ -341,9 +364,37 @@ export function detailView(ctx: Ctx, ref: PaneRef): View {
   };
   const pictures = createPictures({ store: pictureStore, root: scroll, onResize: onTileResize });
 
+  const reduceMotion = (): boolean => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+  /** While a smooth scroll to the bottom runs, a scroll event is not the reader leaving it. */
+  let pinUntil = 0;
+  let unseen = 0;
+  const hidePill = (): void => {
+    unseen = 0;
+    newPillWrap.hidden = true;
+  };
+  function toBottom(smooth: boolean): void {
+    stick = true;
+    hidePill();
+    if (smooth && !reduceMotion() && typeof scroll.scrollTo === "function") {
+      pinUntil = performance.now() + 600;
+      scroll.scrollTo({ top: scroll.scrollHeight, behavior: "smooth" });
+    } else scroll.scrollTop = scroll.scrollHeight;
+  }
   scroll.addEventListener("scroll", () => {
-    stick = scroll.scrollTop + scroll.clientHeight >= scroll.scrollHeight - 24;
+    const atBottom = scroll.scrollTop + scroll.clientHeight >= scroll.scrollHeight - 24;
+    if (!atBottom && performance.now() < pinUntil) return;
+    stick = atBottom;
+    if (atBottom) hidePill();
   });
+  // the sheet overlays the bottom of the conversation: leave room for it, and stay at the bottom
+  const syncSheetSpace = (): void => {
+    el.style.setProperty("--sheet-h", questionBox.hidden ? "0px" : `${questionBox.offsetHeight}px`);
+    el.style.setProperty("--foot-h", `${foot.offsetHeight}px`);
+    if (stick) scroll.scrollTop = scroll.scrollHeight;
+  };
+  const sheetObserver = typeof ResizeObserver === "function" ? new ResizeObserver(syncSheetSpace) : null;
+  sheetObserver?.observe(questionBox);
+  sheetObserver?.observe(foot);
 
   const noteText = (): string => {
     if (startsWithBang(textarea.value)) return t("detail.bangWarn");
@@ -403,6 +454,7 @@ export function detailView(ctx: Ctx, ref: PaneRef): View {
   const fillHint = h("p", { class: "muted fillbox__hint", role: "status" });
   const fillBox = h("div", { class: "fillbox" }, fillInput, fillBtn, fillHint);
   fillBox.hidden = true;
+  sheetFoot.append(fillBox, sheetSteps);
   let fillCmd: Cmd | null = null;
   const currentFill = () =>
     noChatNow(noFill, ref.desktopId, remote?.sessionId ?? null) ? null : fillField(paneId, peek, cap(), busy, fillInput.value);
@@ -446,12 +498,17 @@ export function detailView(ctx: Ctx, ref: PaneRef): View {
     const steps = formSteps(paneId, peek, canRespond, busy);
     fillInput.placeholder = (fillOn && fillPlaceholderText(choices)) || t("detail.fillPlaceholder");
     const sig = JSON.stringify([choices.map((c) => c.option), peek?.menuId ?? "", canRespond, busy, peek?.question ?? [], peek?.form ?? null, fillOn, multi]);
-    if (sig === optionsSig) return;
-    optionsSig = sig;
     const q = peek?.question ?? [];
+    const up = !(q.length === 0 && choices.length === 0);
+    sheetState = sheetObserve(sheetState, up ? peek?.menuId || "-" : null, JSON.stringify([q, choices.map((c) => c.option.label)]));
+    if (sig === optionsSig) {
+      applySheet();
+      return;
+    }
+    optionsSig = sig;
+    setChildren(sheetHead, ...(q.length ? questionHead(q) : []));
     setChildren(
-      questionBox,
-      ...(q.length ? [h("h2", { class: "qcard__label" }, t("detail.question")), ...q.map((line) => h("p", { class: "q" }, line))] : []),
+      sheetOptions,
       ...visibleChoices(choices, fillOn).map((c) => {
         const o = c.option;
         // multi-select: a real check box (state from the terminal's `[ ]` / `[√]`) and the terminal
@@ -494,16 +551,76 @@ export function detailView(ctx: Ctx, ref: PaneRef): View {
             : null,
         );
       }),
-      fillBox,
-      ...(steps ? formStepsRow(steps) : []),
     );
-    questionBox.hidden = q.length === 0 && choices.length === 0;
+    setChildren(sheetSteps, ...(steps ? formStepsRow(steps) : []));
+    questionBox.hidden = !up;
+    applySheet();
     const cardUp = !questionBox.hidden && !!peek && (peek.question.length > 0 || !!peek.form || peek.fill === true);
     if (paintedCard !== cardUp) {
       paintedRev = -1;
       if (!chat.hidden) paintChat();
     }
   };
+
+  /** The question, pinned at the top of the sheet; a long one is clamped with "more". */
+  const questionHead = (q: readonly string[]): HTMLElement[] => {
+    const text = h("div", { class: "qsheet__q" }, ...q.map((line) => h("p", { class: "q" }, line)));
+    const out: HTMLElement[] = [h("h2", { class: "qcard__label" }, t("detail.question")), text];
+    if (needsClamp(q)) {
+      text.classList.add("is-clamped");
+      const more = h("button", { class: "qsheet__more", type: "button", "aria-expanded": "false" }, t("sheet.more"));
+      more.addEventListener("click", () => {
+        const on = text.classList.toggle("is-clamped");
+        more.textContent = t(on ? "sheet.more" : "sheet.less");
+        more.setAttribute("aria-expanded", String(!on));
+      });
+      out.push(more);
+    }
+    return out;
+  };
+
+  function applySheet(): void {
+    const c = sheetState.collapsed;
+    sheetPanel.hidden = c;
+    sheetBar.hidden = !c;
+    sheetHandle.hidden = c;
+    sheetHandle.setAttribute("aria-expanded", String(!c));
+    questionBox.classList.toggle("is-collapsed", c);
+  }
+  const setSheet = (next: SheetState): void => {
+    sheetState = next;
+    applySheet();
+    (next.collapsed ? sheetBar : sheetHandle).focus({ preventScroll: true });
+  };
+  sheetHandle.addEventListener("click", () => {
+    if (sheetDragged) {
+      sheetDragged = false;
+      return;
+    }
+    setSheet(sheetToggle(sheetState));
+  });
+  sheetBar.addEventListener("click", () => setSheet(sheetExpand(sheetState)));
+  {
+    let startY: number | null = null;
+    const drag = (el: HTMLElement): void => {
+      el.addEventListener("pointerdown", (ev) => {
+        startY = ev.clientY;
+        el.setPointerCapture?.(ev.pointerId);
+      });
+      el.addEventListener("pointerup", (ev) => {
+        if (startY === null) return;
+        const g = handleGesture(ev.clientY - startY);
+        startY = null;
+        if (g === "collapse" || g === "expand") {
+          sheetDragged = true;
+          setSheet(g === "collapse" ? sheetCollapse(sheetState) : sheetExpand(sheetState));
+        }
+      });
+      el.addEventListener("pointercancel", () => (startY = null));
+    };
+    drag(sheetHandle);
+    drag(sheetBar);
+  }
 
   /** The hint and the Back / Next buttons under a question form (only when `peek` reported `form`). */
   const formStepsRow = (s: NonNullable<ReturnType<typeof formSteps>>): HTMLElement[] => {
@@ -581,6 +698,8 @@ export function detailView(ctx: Ctx, ref: PaneRef): View {
       if (shownConv !== conv.conv) {
         shownConv = conv.conv;
         cache.clear();
+        shownIds = new Set();
+        hidePill();
         openTools = new Set();
         pictureStore.setConv(conv.conv); // cancels downloads, revokes every picture, drops the tiles
       }
@@ -588,8 +707,30 @@ export function detailView(ctx: Ctx, ref: PaneRef): View {
       const rows = groupRows(list);
       openTools = pruneOpen(openTools, toolKeys(rows));
       const runningId = runningToolId(rows, working);
-      msgs.replaceChildren(...rows.map((r) => (r.kind === "msg" ? messageEl(r.item) : toolEl(r.items, runningId))));
+      const fresh = shownIds.size > 0 && !anchor && !conv.browsing;
+      const els = rows.map((r) => (r.kind === "msg" ? messageEl(r.item) : toolEl(r.items, runningId)));
+      if (fresh) {
+        rows.forEach((r, i) => {
+          const first = r.kind === "msg" ? r.item.id : r.items[0]!.id;
+          if (shownIds.has(first)) return;
+          const e = els[i]!;
+          e.classList.add("is-new");
+          e.addEventListener("animationend", () => e.classList.remove("is-new"), { once: true });
+        });
+      }
+      msgs.replaceChildren(...els);
+      const lastText = list.length ? list[list.length - 1]!.text : "";
+      const added = fresh ? list.filter((i) => !shownIds.has(i.id)).length : 0;
+      const grew = fresh && added === 0 && lastText.length > shownLastLen && list.length > 0 && shownIds.has(list[list.length - 1]!.id);
+      shownIds = live;
+      shownLastLen = lastText.length;
       if (anchor) scroll.scrollTop = anchor.top + (scroll.scrollHeight - anchor.height);
+      else if (fresh) {
+        const d = pinDecision({ atBottom: stick, added, grew, unseen });
+        unseen = d.unseen;
+        if (d.pin) smoothNext = true;
+        if (d.pill) newPillWrap.hidden = false;
+      }
     }
     olderBtn.hidden = !conv.older;
     olderBtn.disabled = loadingOlder;
@@ -633,12 +774,18 @@ export function detailView(ctx: Ctx, ref: PaneRef): View {
       if (peek && text === "") screen.textContent = t("detail.empty");
       else if (screen.textContent !== text) screen.textContent = text;
     }
-    if (stick && mode !== "loading") scroll.scrollTop = scroll.scrollHeight;
+    if (stick && mode !== "loading") {
+      const smooth = smoothNext;
+      smoothNext = false;
+      if (smooth) toBottom(true);
+      else if (performance.now() >= pinUntil) scroll.scrollTop = scroll.scrollHeight;
+    }
   };
 
   const setPref = (p: Pref): void => {
     viewPref.set(key, p);
     stick = true;
+    hidePill();
     paint();
     void pollChat();
   };
@@ -770,6 +917,7 @@ export function detailView(ctx: Ctx, ref: PaneRef): View {
     endOlder();
     conv = jumpLatest(conv);
     stick = true;
+    hidePill();
     paint();
     // at once, even with an older request in flight: its late reply is ignored (conv.resync)
     if (remote && ready() && pane() && wantsChat() && !document.hidden) void sendChat({}, false);
@@ -1361,6 +1509,9 @@ export function detailView(ctx: Ctx, ref: PaneRef): View {
     if (ev.key === "Escape" && !sheet.hidden) {
       closeSheet();
       plusBtn.focus();
+    } else if (ev.key === "Escape" && !questionBox.hidden && !sheetState.collapsed && !ev.defaultPrevented) {
+      // collapses the sheet; answers nothing
+      setSheet(sheetCollapse(sheetState));
     }
   };
   document.addEventListener("pointerdown", onDocPointer);
@@ -1473,7 +1624,20 @@ export function detailView(ctx: Ctx, ref: PaneRef): View {
     pictureStore.wake();
   });
   void pollNow();
-  const poll = setInterval(() => void pollNow(), POLL_MS);
+  // the chat polls once a second while the agent works, every two otherwise (backs off on busy);
+  // the screen / status poll keeps its own two-second beat
+  let pollTimer: ReturnType<typeof setTimeout> | null = null;
+  let lastPeekAt = performance.now();
+  const loop = (): void => {
+    if (destroyed) return;
+    void pollChat();
+    if (performance.now() - lastPeekAt >= POLL_MS - 50) {
+      lastPeekAt = performance.now();
+      void pollPeek();
+    }
+    pollTimer = setTimeout(loop, chatPollMs({ status: status(), softFails: conv.softFails, hidden: document.hidden }));
+  };
+  pollTimer = setTimeout(loop, POLL_MS);
   const sinceTimer = setInterval(() => {
     if (!remote || !isOnline(remote.state)) return;
     paint();
@@ -1496,7 +1660,8 @@ export function detailView(ctx: Ctx, ref: PaneRef): View {
       pictures.dispose(); // closes the viewer, then the store revokes every object URL
       pictureStore.dispose();
       unsub();
-      clearInterval(poll);
+      if (pollTimer) clearTimeout(pollTimer);
+      sheetObserver?.disconnect();
       clearInterval(sinceTimer);
       for (const tm of [confirmTimer, bubbleTimer, fadeTimer, wakeTimer, ...kickTimers]) if (tm) clearTimeout(tm);
       kickTimers.clear();

@@ -200,6 +200,11 @@ export const en = {
   "computers.removeConfirm": "Tap again to remove",
   "computers.add": "Add a computer.",
   "computers.addHint": "On that computer open yMux, go to Settings, Remote server, Pair a phone, and scan the QR code shown there.",
+  "sheet.waiting": "Question waiting — tap to answer",
+  "sheet.collapse": "Collapse question",
+  "sheet.more": "More",
+  "sheet.less": "Less",
+  "chat.newMessages": "New messages",
 } as const;
 
 export type Key = keyof typeof en;

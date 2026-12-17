@@ -202,6 +202,11 @@ export const ko: Dict = {
   "computers.removeConfirm": "삭제하려면 한 번 더 누르세요",
   "computers.add": "컴퓨터 추가",
   "computers.addHint": "추가할 컴퓨터에서 yMux를 열고 설정, 원격 서버, 휴대폰 페어링으로 이동해 표시되는 QR 코드를 스캔하세요.",
+  "sheet.waiting": "질문 대기 중 — 눌러서 답하기",
+  "sheet.collapse": "질문 접기",
+  "sheet.more": "더 보기",
+  "sheet.less": "접기",
+  "chat.newMessages": "새 메시지",
 };
 
 export const ja: Dict = {
@@ -406,6 +411,11 @@ export const ja: Dict = {
   "computers.removeConfirm": "もう一度タップして削除",
   "computers.add": "パソコンを追加",
   "computers.addHint": "追加するパソコンでyMuxを開き、設定、リモートサーバー、スマートフォンをペアリング、の順に進み、表示されるQRコードをスキャンしてください。",
+  "sheet.waiting": "質問待ち — タップして回答",
+  "sheet.collapse": "質問を折りたたむ",
+  "sheet.more": "もっと見る",
+  "sheet.less": "閉じる",
+  "chat.newMessages": "新着メッセージ",
 };
 
 export const zh: Dict = {
@@ -610,6 +620,11 @@ export const zh: Dict = {
   "computers.removeConfirm": "再点一次以移除",
   "computers.add": "添加电脑",
   "computers.addHint": "在要添加的电脑上打开 yMux，依次进入设置、远程服务器、配对手机，然后扫描那里显示的二维码。",
+  "sheet.waiting": "有待回答的问题 — 点按回答",
+  "sheet.collapse": "收起问题",
+  "sheet.more": "更多",
+  "sheet.less": "收起",
+  "chat.newMessages": "新消息",
 };
 
 export const hi: Dict = {
@@ -814,4 +829,9 @@ export const hi: Dict = {
   "computers.removeConfirm": "हटाने के लिए फिर दबाएँ",
   "computers.add": "कंप्यूटर जोड़ें",
   "computers.addHint": "उस कंप्यूटर पर yMux खोलें, सेटिंग, रिमोट सर्वर, फ़ोन पेयर करें में जाएँ और वहाँ दिख रहा QR कोड स्कैन करें।",
+  "sheet.waiting": "प्रश्न प्रतीक्षा में — उत्तर देने के लिए टैप करें",
+  "sheet.collapse": "प्रश्न छोटा करें",
+  "sheet.more": "और देखें",
+  "sheet.less": "कम देखें",
+  "chat.newMessages": "नए संदेश",
 };

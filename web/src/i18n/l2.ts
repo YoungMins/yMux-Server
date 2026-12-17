@@ -202,6 +202,11 @@ export const es: Dict = {
   "computers.removeConfirm": "Toca de nuevo para eliminar",
   "computers.add": "Añadir un ordenador",
   "computers.addHint": "En ese ordenador abre yMux, ve a Ajustes, Servidor remoto, Emparejar un móvil, y escanea el código QR que aparece allí.",
+  "sheet.waiting": "Pregunta pendiente — toca para responder",
+  "sheet.collapse": "Contraer la pregunta",
+  "sheet.more": "Más",
+  "sheet.less": "Menos",
+  "chat.newMessages": "Mensajes nuevos",
 };
 
 export const fr: Dict = {
@@ -406,6 +411,11 @@ export const fr: Dict = {
   "computers.removeConfirm": "Touchez à nouveau pour supprimer",
   "computers.add": "Ajouter un ordinateur",
   "computers.addHint": "Sur cet ordinateur, ouvrez yMux, allez dans Réglages, Serveur distant, Associer un téléphone, puis scannez le code QR affiché.",
+  "sheet.waiting": "Question en attente — touchez pour répondre",
+  "sheet.collapse": "Réduire la question",
+  "sheet.more": "Plus",
+  "sheet.less": "Moins",
+  "chat.newMessages": "Nouveaux messages",
 };
 
 export const ar: Dict = {
@@ -610,6 +620,11 @@ export const ar: Dict = {
   "computers.removeConfirm": "اضغط مرة أخرى للإزالة",
   "computers.add": "إضافة كمبيوتر",
   "computers.addHint": "على ذلك الكمبيوتر افتح yMux، ثم الإعدادات، ثم الخادم البعيد، ثم إقران هاتف، وامسح رمز QR المعروض هناك.",
+  "sheet.waiting": "سؤال بانتظار الإجابة — اضغط للإجابة",
+  "sheet.collapse": "طيّ السؤال",
+  "sheet.more": "المزيد",
+  "sheet.less": "أقل",
+  "chat.newMessages": "رسائل جديدة",
 };
 
 export const pt: Dict = {
@@ -814,4 +829,9 @@ export const pt: Dict = {
   "computers.removeConfirm": "Toque de novo para remover",
   "computers.add": "Adicionar um computador",
   "computers.addHint": "Nesse computador, abra o yMux, vá em Configurações, Servidor remoto, Parear um celular e escaneie o código QR exibido ali.",
+  "sheet.waiting": "Pergunta aguardando — toque para responder",
+  "sheet.collapse": "Recolher a pergunta",
+  "sheet.more": "Mais",
+  "sheet.less": "Menos",
+  "chat.newMessages": "Novas mensagens",
 };
