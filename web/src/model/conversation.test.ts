@@ -424,8 +424,8 @@ describe("withoutAskPill", () => {
     const answered = [...list, it_(4, "assistant")];
     expect(withoutAskPill(answered, true)).toBe(answered);
   });
-  it("removes only the last of two", () => {
-    const two = [tool(1, "AskUserQuestion"), it_(2, "user"), tool(3, "AskUserQuestion")];
-    expect(withoutAskPill(two, true).map((i) => i.id)).toEqual(["1", "2"]);
+  it("leaves an Ask pill alone when another tool item follows it", () => {
+    const next = [tool(1, "AskUserQuestion"), tool(2, "Edit: a.ts")];
+    expect(withoutAskPill(next, true)).toBe(next);
   });
 });

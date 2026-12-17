@@ -420,7 +420,8 @@ export function detailView(ctx: Ctx, ref: PaneRef): View {
       ...(steps ? formStepsRow(steps) : []),
     );
     questionBox.hidden = q.length === 0 && choices.length === 0;
-    if (paintedCard !== !questionBox.hidden) {
+    const cardUp = !questionBox.hidden && !!peek && (peek.question.length > 0 || !!peek.form || peek.fill === true);
+    if (paintedCard !== cardUp) {
       paintedRev = -1;
       if (!chat.hidden) paintChat();
     }
@@ -430,11 +431,10 @@ export function detailView(ctx: Ctx, ref: PaneRef): View {
   const formStepsRow = (s: NonNullable<ReturnType<typeof formSteps>>): HTMLElement[] => {
     const out: HTMLElement[] = [];
     if (s.hint) out.push(h("p", { class: "muted formhint" }, t(s.hint === "multi" ? "detail.formMulti" : "detail.formNone")));
-    const nextLabel = t("detail.formNext");
-    const btn = (label: string, cmd: Cmd | null): HTMLElement | null =>
-      cmd ? h("button", { class: `optbtn formstep${label === nextLabel ? " optbtn--primary" : " formstep--ghost"}`, type: "button", disabled: s.disabled, onclick: () => void formStep(cmd) }, label) : null;
-    const back = btn(t("detail.formBack"), s.back);
-    const next = btn(nextLabel, s.next);
+    const btn = (label: string, cmd: Cmd | null, primary: boolean): HTMLElement | null =>
+      cmd ? h("button", { class: `optbtn formstep${primary ? " optbtn--primary" : " formstep--ghost"}`, type: "button", disabled: s.disabled, onclick: () => void formStep(cmd) }, label) : null;
+    const back = btn(t("detail.formBack"), s.back, false);
+    const next = btn(t("detail.formNext"), s.next, true);
     if (back || next) out.push(h("div", { class: "formsteps" }, ...(back ? [back] : []), ...(next ? [next] : [])));
     return out;
   };
@@ -490,7 +490,7 @@ export function detailView(ctx: Ctx, ref: PaneRef): View {
   const paintChat = (): void => {
     if (paintedRev !== conv.rev) {
       paintedRev = conv.rev;
-      paintedCard = !questionBox.hidden;
+      paintedCard = !questionBox.hidden && !!peek && (peek.question.length > 0 || !!peek.form || peek.fill === true);
       const list = withoutAskPill(convItems(conv), paintedCard);
       const live = new Set(list.map((i) => i.id));
       if (shownConv !== conv.conv) {

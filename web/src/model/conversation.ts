@@ -171,17 +171,14 @@ export function groupRows(list: readonly ChatItem[]): Row[] {
 }
 
 /**
- * While a question card is up, the conversation's pending `AskUserQuestion` tool pill (the last
- * one in the run of tool items at the very end) is the same question: leave that one item out.
+ * While a question card is up, the conversation's pending `AskUserQuestion` tool pill is the same
+ * question: leave it out, but only when it is the very last item (anything after it means it was
+ * answered or is not the one the card shows).
  */
 export function withoutAskPill(list: readonly ChatItem[], cardUp: boolean): readonly ChatItem[] {
-  if (!cardUp) return list;
-  for (let i = list.length - 1; i >= 0 && list[i]!.role === "tool"; i--) {
-    if (/^AskUserQuestion\b/.test(list[i]!.text)) return [...list.slice(0, i), ...list.slice(i + 1)];
-  }
-  return list;
+  const last = list[list.length - 1];
+  return cardUp && last?.role === "tool" && /^AskUserQuestion\b/.test(last.text) ? list.slice(0, -1) : list;
 }
-
 /** "chat" only while there is a conversation to show;
  before the first reply it is "screen". */
 export const viewMode = (c: Conversation): "chat" | "screen" => (!c.unsupported && c.loaded && c.conv !== "" ? "chat" : "screen");

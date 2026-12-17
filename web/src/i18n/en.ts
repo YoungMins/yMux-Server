@@ -144,7 +144,6 @@ export const en = {
   "detail.formNone": "No step available. Check the computer.",
   "detail.fillPlaceholder": "Type your own answer",
   "detail.fillSend": "Send",
-  "detail.fillNote": "Use the field below",
   "detail.fillDigit": "An answer cannot start with a number here. Add a word before it.",
   "detail.fillBang": "An answer starting with ! is not sent.",
   "detail.fillTyped": "Typed on the computer but not sent. Finish it there.",
