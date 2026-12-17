@@ -28,7 +28,10 @@ import {
 import { markNoChat, noChatNow, type NoChat } from "../model/chatSupport";
 import { afterOlderReply, afterOlderSoftFailure, decide, idle, sent, tap, throttleMs, type Sched } from "../model/chatSchedule";
 import { desktopName } from "../model/desktops";
-import { fillDraftKey, fillField, fillPlaceholderText, formSteps, isMultiSelect, menuChoices, visibleChoices, type Choice } from "../model/menu";
+import { fillDraftKey, fillField, fillPlaceholderText, formSteps, isMultiSelect, menuChoices, parseCheckbox, visibleChoices, type Choice } from "../model/menu";
+import { connGate } from "../model/connGate";
+import { mayFade, nextSendState, offersRetry, type SendEvent, type SendState } from "../model/sendState";
+import { groupKey, itemKey, pruneOpen, runningToolId, toggleOpen, toolKeys } from "../model/toolRows";
 import { formatSince } from "../model/panes";
 import { PictureStore } from "../model/pictureStore";
 import { scrollCorrection } from "../model/scrollKeep";
@@ -56,7 +59,7 @@ import {
 } from "../protocol/messages";
 import { COULD_NOT_CONFIRM, DELIVERED_UNKNOWN, NOT_DELIVERED } from "../protocol/router";
 import { prepareImage } from "./attachImage";
-import { accountBadge, computerName, connectionNotice, errorText, fileFailText, resultText, statusText, uploadFailText } from "./common";
+import { accountBadge, computerName, errorText, fileFailText, resultText, statusText, uploadFailText } from "./common";
 import { h, setChildren } from "./dom";
 import { icon } from "./icons";
 import { renderMarkdown } from "./markdownDom";
@@ -151,13 +154,20 @@ export function detailView(ctx: Ctx, ref: PaneRef): View {
   let placeholder = "";
   /** The running action is a send: its result belongs on the bubble, not in the note. */
   let bubbleOwned = false;
+  let sendState: SendState | null = null;
+  let sentText = "";
+  const retryBtn = h("button", { class: "bubble__retry", type: "button" }, t("action.retry"));
+  retryBtn.hidden = true;
 
   const title = h("h1", { class: "topbar__title" });
   const subText = h("span", { class: "topbar__subtext" });
   const acct = h("span", { class: "topbar__acct" });
   const sub = h("span", { class: "topbar__sub" }, subText, acct);
   let acctSig = "";
-  const notice = h("p", { class: "notice", role: "status" });
+  const connText = h("span", { class: "connbar__text" });
+  const connRetry = h("button", { class: "connbar__btn", type: "button" }, t("action.retry"));
+  const connBar = h("div", { class: "connbar", role: "status" }, connText, connRetry);
+  connBar.hidden = true;
   const gone = h("p", { class: "notice" }, t("detail.gone"));
   const screen = h("pre", { class: "screen", tabindex: "0", "aria-label": t("detail.screen") });
   const hint = h("p", { class: "notice" }, t("detail.convUnavailable"));
@@ -166,6 +176,8 @@ export function detailView(ctx: Ctx, ref: PaneRef): View {
   const loadingLine =h("p", { class: "chat__empty" }, t("detail.convLoading"));
   const noneLine = h("p", { class: "chat__empty" }, t("detail.convNone"));
   const olderBtn = h("button", { class: "chat__older", type: "button", onclick: () => loadOlder() }, t("detail.loadOlder"));
+  const bubble = h("div", { class: "bubble", role: "status", "aria-live": "polite" });
+  bubble.hidden = true;
   const msgs = h("div", { class: "chat__list" });
   const workingRow = h(
     "div",
@@ -175,7 +187,7 @@ export function detailView(ctx: Ctx, ref: PaneRef): View {
   );
   const jumpBtn = h("button", { class: "chat__older", type: "button", onclick: () => jumpToLatest() }, t("detail.jumpLatest"));
   const chat = h("div", { class: "chat" }, olderBtn, msgs, noneLine, workingRow, jumpBtn);
-  const scroll = h("div", { class: "scroll conv__scroll" }, notice, gone, hint, tooOld, loadingLine, screen, chat);
+  const scroll = h("div", { class: "scroll conv__scroll" }, gone, hint, tooOld, loadingLine, screen, chat, bubble);
 
   const btnConv = h("button", { class: "seg__btn", type: "button", onclick: () => setPref("conversation") }, t("detail.conversation"));
   const btnScreen = h("button", { class: "seg__btn", type: "button", onclick: () => setPref("screen") }, t("detail.screen"));
@@ -189,6 +201,8 @@ export function detailView(ctx: Ctx, ref: PaneRef): View {
   let loadingOlder = false;
   let anchor: { height: number; top: number } | null = null;
   let paintedRev = -1;
+  /** Whether a spinner was allowed on the last tool row when the conversation was last drawn. */
+  let paintedWorking = false;
   /** Whether the question card was up when the conversation was last drawn (its pill is left out then). */
   let paintedCard = false;
   const kickTimers = new Set<ReturnType<typeof setTimeout>>();
@@ -197,12 +211,10 @@ export function detailView(ctx: Ctx, ref: PaneRef): View {
   let sched: Sched = idle;
   let shownConv = "";
   const sentAt: number[] = [];
-  const openTools = new Set<string>();
+  let openTools = new Set<string>();
   const cache = new Map<string, { sig: string; el: HTMLElement }>();
 
   const questionBox = h("div", { class: "qcard" });
-  const bubble = h("div", { class: "bubble", role: "status", "aria-live": "polite" });
-  bubble.hidden = true;
   const note = h("p", { class: "noteline", role: "status", "aria-live": "polite" });
   const accessLine = h("p", { class: "noteline noteline--solo" });
   const textarea = h("textarea", {
@@ -213,12 +225,44 @@ export function detailView(ctx: Ctx, ref: PaneRef): View {
     "aria-label": t("detail.prompt"),
   });
   const action = h("button", { class: "roundbtn", type: "button" });
-  const attachBtn = h("button", { class: "roundbtn roundbtn--ghost", type: "button", "aria-label": t("detail.attach") }, icon("attach"));
   const fileInput = h("input", { type: "file", accept: "image/*", multiple: true, hidden: true, tabindex: "-1", "aria-hidden": "true" });
-  const fileBtn = h("button", { class: "roundbtn roundbtn--ghost", type: "button", "aria-label": t("detail.attachFile") }, icon("file"));
+  // the camera: a phone opens its camera app for `capture`; the picture comes back as one file
+  const cameraInput = h("input", { type: "file", accept: "image/*", capture: "environment", hidden: true, tabindex: "-1", "aria-hidden": "true" });
   // no `accept`: any file, videos included
   const anyInput = h("input", { type: "file", multiple: true, hidden: true, tabindex: "-1", "aria-hidden": "true" });
-  const form = h("form", { class: "composer" }, attachBtn, fileBtn, textarea, action, fileInput, anyInput);
+  // one "+" opens a small sheet: Photo, Camera (where the phone has one), File (where the desktop takes files)
+  const sheetItem = (name: "image" | "camera" | "file", label: string, input: HTMLInputElement): HTMLButtonElement =>
+    h(
+      "button",
+      {
+        class: "addsheet__item",
+        type: "button",
+        role: "menuitem",
+        onclick: () => {
+          closeSheet();
+          if (!busy) input.click();
+        },
+      },
+      icon(name),
+      h("span", null, label),
+    );
+  const photoItem = sheetItem("image", t("attach.photo"), fileInput);
+  const cameraItem = sheetItem("camera", t("attach.camera"), cameraInput);
+  const fileItem = sheetItem("file", t("attach.file"), anyInput);
+  const hasCamera = "capture" in cameraInput && (typeof matchMedia !== "function" || matchMedia("(pointer: coarse)").matches);
+  cameraItem.hidden = !hasCamera;
+  const sheet = h("div", { class: "addsheet", role: "menu", "aria-label": t("attach.add") }, photoItem, cameraItem, fileItem);
+  sheet.hidden = true;
+  const plusBtn = h(
+    "button",
+    { class: "roundbtn roundbtn--ghost", type: "button", "aria-label": t("attach.add"), "aria-haspopup": "menu", "aria-expanded": "false" },
+    icon("plus"),
+  );
+  const form = h("form", { class: "composer" }, plusBtn, textarea, action, sheet, fileInput, cameraInput, anyInput);
+  function closeSheet(): void {
+    sheet.hidden = true;
+    plusBtn.setAttribute("aria-expanded", "false");
+  }
   const strip = h("div", { class: "attach" });
   strip.hidden = true;
   const cancelBtn = h("button", { class: "attach__cancel", type: "button" }, t("up.cancel"));
@@ -227,7 +271,7 @@ export function detailView(ctx: Ctx, ref: PaneRef): View {
   const stopLinkBtn = h("button", { class: "btn btn--quiet", type: "button" }, t("detail.linkStop"));
   const linkbar = h("div", { class: "linkbar" }, startLinkBtn, stopLinkBtn);
   linkbar.hidden = true;
-  const foot = h("div", { class: "conv__foot" }, questionBox, bubble, strip, linkbar, form, accessLine, note);
+  const foot = h("div", { class: "conv__foot" }, questionBox, strip, linkbar, form, accessLine, note);
   const atts: Attachment[] = [];
   const fileAtts: FileAtt[] = [];
   let addsRunning = 0;
@@ -244,6 +288,7 @@ export function detailView(ctx: Ctx, ref: PaneRef): View {
       h("div", { class: "topbar__titles" }, title, sub),
       toggle,
     ),
+    connBar,
     scroll,
     foot,
   );
@@ -313,9 +358,10 @@ export function detailView(ctx: Ctx, ref: PaneRef): View {
   const paintAction = (): void => {
     const mode = composerMode(textarea.value, status(), cap(), ready() && !busy, atts.length + fileAtts.length > 0);
     const armed = mode === "stop" && confirming;
-    attachBtn.disabled = busy;
-    fileBtn.hidden = noChatNow(noFile, ref.desktopId, remote?.sessionId ?? null);
-    fileBtn.disabled = busy;
+    const gate = connGate(remote ? remote.state : null);
+    plusBtn.disabled = busy || !gate.composerEnabled;
+    if (plusBtn.disabled) closeSheet();
+    fileItem.hidden = noChatNow(noFile, ref.desktopId, remote?.sessionId ?? null);
     action.disabled = mode === "disabled";
     action.className = `roundbtn${mode === "stop" ? " roundbtn--stop" : ""}${armed ? " is-armed" : ""}`;
     action.dataset.mode = mode;
@@ -394,19 +440,37 @@ export function detailView(ctx: Ctx, ref: PaneRef): View {
       ...(q.length ? [h("h2", { class: "qcard__label" }, t("detail.question")), ...q.map((line) => h("p", { class: "q" }, line))] : []),
       ...visibleChoices(choices, fillOn).map((c) => {
         const o = c.option;
+        // multi-select: a real check box (state from the terminal's `[ ]` / `[√]`) and the terminal
+        // pointer as a ring; tapping sends the same `answer n` either way
+        const box = multi ? parseCheckbox(o.label) : null;
+        const btn = box
+          ? h(
+              "button",
+              {
+                class: `optbtn optbtn--check${o.selected ? " optbtn--pointer" : ""}`,
+                type: "button",
+                role: "checkbox",
+                "aria-checked": String(box.checked),
+                disabled: c.disabled,
+                onclick: () => void answer(c),
+              },
+              h("span", { class: `cbox${box.checked ? " is-on" : ""}`, "aria-hidden": "true" }, box.checked ? icon("check") : null),
+              h("span", { class: "optbtn__label" }, box.text),
+            )
+          : h(
+              "button",
+              {
+                class: `optbtn${o.selected ? (multi ? " optbtn--pointer" : " optbtn--primary") : ""}`,
+                type: "button",
+                disabled: c.disabled,
+                onclick: () => void answer(c),
+              },
+              `${o.n}. ${o.label}`,
+            );
         return h(
           "div",
           { class: "option" },
-          h(
-            "button",
-            {
-              class: `optbtn${o.selected ? " optbtn--primary" : ""}`,
-              type: "button",
-              disabled: c.disabled,
-              onclick: () => void answer(c),
-            },
-            `${o.n}. ${o.label}`,
-          ),
+          btn,
           c.note
             ? h(
                 "span",
@@ -459,49 +523,58 @@ export function detailView(ctx: Ctx, ref: PaneRef): View {
     cache.set(it.id, { sig, el });
     return el;
   };
-  const toolEl = (list: ChatItem[]): HTMLElement => {
+  /** A collapsible row of at least 44 px: chevron + text, a spinner while it runs; open shows the whole line. */
+  const toolRow = (text: string, key: string, running: boolean, body?: () => HTMLElement[]): HTMLElement => {
+    const head = h("button", { class: "toolrow__head", type: "button", "aria-expanded": String(openTools.has(key)) });
+    const row = h("div", { class: `toolrow${openTools.has(key) ? " is-open" : ""}` }, head);
+    head.append(icon("chevron"), h("span", { class: "toolrow__text" }, text));
+    if (running) head.append(h("span", { class: "dots dots--sm", role: "img", "aria-label": t("tool.running") }, h("i"), h("i"), h("i")));
+    if (body) row.append(h("div", { class: "toolrow__body" }, ...body()));
+    head.addEventListener("click", () => {
+      openTools = toggleOpen(openTools, key);
+      const on = openTools.has(key);
+      row.classList.toggle("is-open", on);
+      head.setAttribute("aria-expanded", String(on));
+    });
+    return row;
+  };
+  const toolEl = (list: ChatItem[], runningId: string | null): HTMLElement => {
     const named = list.filter((it) => it.text !== "");
     let chips: HTMLElement | null = null;
     if (named.length === 1) {
-      chips = h("div", { class: "msg-tool" }, named[0]!.text);
+      chips = toolRow(named[0]!.text, itemKey(named[0]!.id), named[0]!.id === runningId);
     } else if (named.length > 1) {
-      const first = list[0]!.id;
-      const d = h(
-        "details",
-        {
-          class: "msg-tools",
-          open: openTools.has(first),
-          ontoggle: () => {
-            if (d.open) openTools.add(first);
-            else openTools.delete(first);
-          },
-        },
-        h("summary", null, t("detail.toolCalls", { n: named.length })),
-        ...named.map((it) => h("div", { class: "msg-tool" }, it.text)),
+      chips = toolRow(
+        t("detail.toolCalls", { n: named.length }),
+        groupKey(list[0]!.id),
+        named.some((it) => it.id === runningId),
+        () => named.map((it) => toolRow(it.text, itemKey(it.id), it.id === runningId)),
       );
-      chips = d;
     }
     // pictures a tool handed to the agent stay visible with the row collapsed: tiles below it
     const tiles = list.map((it) => pictures.tilesFor(it)).filter((x): x is HTMLElement => x !== null);
     if (tiles.length === 0 && chips) return chips;
     return h("div", { class: "msg-toolrow" }, chips, ...tiles);
   };
-
   const paintChat = (): void => {
-    if (paintedRev !== conv.rev) {
+    const working = status() === "working" && !conv.browsing;
+    if (paintedRev !== conv.rev || paintedWorking !== working) {
       paintedRev = conv.rev;
+      paintedWorking = working;
       paintedCard = !questionBox.hidden && !!peek && (peek.question.length > 0 || !!peek.form || peek.fill === true);
       const list = withoutAskPill(convItems(conv), paintedCard);
       const live = new Set(list.map((i) => i.id));
       if (shownConv !== conv.conv) {
         shownConv = conv.conv;
         cache.clear();
-        openTools.clear();
+        openTools = new Set();
         pictureStore.setConv(conv.conv); // cancels downloads, revokes every picture, drops the tiles
       }
       for (const id of cache.keys()) if (!live.has(id)) cache.delete(id);
-      for (const id of openTools) if (!live.has(id)) openTools.delete(id);
-      msgs.replaceChildren(...groupRows(list).map((r) => (r.kind === "msg" ? messageEl(r.item) : toolEl(r.items))));
+      const rows = groupRows(list);
+      openTools = pruneOpen(openTools, toolKeys(rows));
+      const runningId = runningToolId(rows, working);
+      msgs.replaceChildren(...rows.map((r) => (r.kind === "msg" ? messageEl(r.item) : toolEl(r.items, runningId))));
       if (anchor) scroll.scrollTop = anchor.top + (scroll.scrollHeight - anchor.height);
     }
     olderBtn.hidden = !conv.older;
@@ -539,7 +612,7 @@ export function detailView(ctx: Ctx, ref: PaneRef): View {
         shownConv = "";
         paintedRev = -1;
         cache.clear();
-        openTools.clear();
+        openTools = new Set();
         pictureStore.setConv("");
       }
       const text = peek ? peek.lines.join("\n") : "";
@@ -706,14 +779,18 @@ export function detailView(ctx: Ctx, ref: PaneRef): View {
       acctSig = aSig;
       acct.replaceChildren(...(p ? [accountBadge(p)] : []).filter((b): b is HTMLElement => b !== null));
     }
-    const ph = t("detail.placeholder", { name: p?.kind || p?.title || t("list.untitled") });
+    // offline: a pinned banner (with Retry) and a composer that says why it is off
+    const gate = connGate(remote ? remote.state : null);
+    const bannerText = remote ? (gate.banner ? t(gate.banner) : "") : t("detail.gone");
+    if (connText.textContent !== bannerText) connText.textContent = bannerText;
+    connBar.hidden = bannerText === "";
+    connRetry.hidden = !gate.canRetry;
+    const ph = !gate.composerEnabled && bannerText ? bannerText : t("detail.placeholder", { name: p?.kind || p?.title || t("list.untitled") });
     if (ph !== placeholder) {
       placeholder = ph;
       textarea.placeholder = ph;
     }
-    const n = remote ? connectionNotice(remote) : t("detail.gone");
-    notice.textContent = n ?? "";
-    notice.hidden = !n;
+    textarea.disabled = !gate.composerEnabled;
     gone.hidden = !(remote?.state.panes && !p);
 
     paintBody();
@@ -761,7 +838,7 @@ export function detailView(ctx: Ctx, ref: PaneRef): View {
     if (reportTarget(bubbleOwned, !bubble.hidden) === "bubble") {
       const s = bubble.querySelector(".bubble__state");
       if (s) s.textContent = text;
-      if (final) settleBubble();
+      if (final && mayFade(sendState)) settleBubble();
       message = "";
       paintNote();
     } else {
@@ -861,8 +938,34 @@ export function detailView(ctx: Ctx, ref: PaneRef): View {
     if (fadeTimer) clearTimeout(fadeTimer);
     bubble.hidden = false;
     bubble.classList.remove("bubble--fade");
-    setChildren(bubble, h("span", { class: "bubble__text" }, text.length > 400 ? `${text.slice(0, 400)}…` : text), h("span", { class: "bubble__state" }, state));
+    sentText = text;
+    setChildren(
+      bubble,
+      h("span", { class: "bubble__text" }, text.length > 400 ? `${text.slice(0, 400)}…` : text),
+      h("span", { class: "bubble__row" }, h("span", { class: "bubble__state" }, state), retryBtn),
+    );
+    stick = true;
+    scroll.scrollTop = scroll.scrollHeight;
   };
+  /** The sent message's own state (sending / sent / queued / unsure / failed) from the prompt's result codes. */
+  const setSend = (ev: SendEvent): void => {
+    sendState = nextSendState(sendState, ev);
+    bubble.dataset.state = sendState ?? "";
+    retryBtn.hidden = !offersRetry(sendState);
+  };
+  // Retry never sends again by itself: it puts the text back in the composer for the user to send.
+  retryBtn.addEventListener("click", () => {
+    if (textarea.value.trim() === "" && atts.length + fileAtts.length === 0) {
+      textarea.value = sentText;
+      grow();
+    }
+    if (bubbleTimer) clearTimeout(bubbleTimer);
+    bubble.hidden = true;
+    sendState = null;
+    paintAction();
+    paintNote();
+    textarea.focus();
+  });
   /** The result is final: let the bubble fade out after a few seconds. */
   const settleBubble = (): void => {
     if (bubbleTimer) clearTimeout(bubbleTimer);
@@ -1165,24 +1268,34 @@ export function detailView(ctx: Ctx, ref: PaneRef): View {
     if ((!text.trim() && !hasAttach) || addsRunning > 0 || !remote || composerMode(text, status(), cap(), ready() && !busy, hasAttach) !== "send") return;
     const queue = shouldQueue(status());
     showBubble(text || t("detail.attach"), t("res.sending"));
+    setSend({ kind: "start" });
+    // stopped before the prompt went out: the message failed with this line
+    const stopped = (line: string): string => {
+      setSend({ kind: "stopped" });
+      return line;
+    };
     void act(async (progress) => {
       if (hasImages) {
         const fail = await uploadAll(images, progress);
-        if (fail) return uploadFailText(fail);
-        if (!images.every((a) => a.done !== null && a.uploadId !== null)) return t("res.failed");
+        if (fail) return stopped(uploadFailText(fail));
+        if (!images.every((a) => a.done !== null && a.uploadId !== null)) return stopped(t("res.failed"));
       }
       if (files.length > 0) {
         const fail = await uploadFiles(files, progress);
-        if (fail) return fileFailText(fail);
-        if (!files.every((a) => a.done !== null && a.fileId !== null)) return t("res.failed");
+        if (fail) return stopped(fileFailText(fail));
+        if (!files.every((a) => a.done !== null && a.fileId !== null)) return stopped(t("res.failed"));
       }
       const ids = images.flatMap((a) => (a.uploadId ? [a.uploadId] : []));
       const fileIds = files.flatMap((a) => (a.fileId ? [a.fileId] : []));
       const r = await remote.request(promptCmd(paneId, text, queue, ids, fileIds), {
         onUnconfirmed: () => progress(t("res.unconfirmed")),
-        onLate: (l) => report(resultText(l, l.ok ? parseResultData(l.data, PROMPT_RESULTS) : null), true),
+        onLate: (l) => {
+          setSend({ kind: "reply", r: l, result: l.ok ? parseResultData(l.data, PROMPT_RESULTS) : null });
+          report(resultText(l, l.ok ? parseResultData(l.data, PROMPT_RESULTS) : null), true);
+        },
       });
       const result = r.ok ? parseResultData(r.data, PROMPT_RESULTS) : null;
+      setSend({ kind: "reply", r, result });
       const fate = afterPrompt(r, result);
       if (fate.ids === "forget") {
         // an upload id is single use: the next send uploads the pictures and files again
@@ -1204,12 +1317,6 @@ export function detailView(ctx: Ctx, ref: PaneRef): View {
     }, true).then(kickChat);
   };
 
-  attachBtn.addEventListener("click", () => {
-    if (!busy) fileInput.click();
-  });
-  fileBtn.addEventListener("click", () => {
-    if (!busy) anyInput.click();
-  });
   anyInput.addEventListener("change", () => {
     const picked = [...(anyInput.files ?? [])];
     anyInput.value = "";
@@ -1222,6 +1329,28 @@ export function detailView(ctx: Ctx, ref: PaneRef): View {
   });
   cancelBtn.addEventListener("click", () => {
     cancelRequested = true;
+  });
+  connRetry.addEventListener("click", () => remote?.reconnectNow());
+  plusBtn.addEventListener("click", () => {
+    if (busy || textarea.disabled) return;
+    sheet.hidden = !sheet.hidden;
+    plusBtn.setAttribute("aria-expanded", String(!sheet.hidden));
+  });
+  const onDocPointer = (ev: Event): void => {
+    if (!sheet.hidden && ev.target instanceof Node && !sheet.contains(ev.target) && !plusBtn.contains(ev.target)) closeSheet();
+  };
+  const onDocKey = (ev: KeyboardEvent): void => {
+    if (ev.key === "Escape" && !sheet.hidden) {
+      closeSheet();
+      plusBtn.focus();
+    }
+  };
+  document.addEventListener("pointerdown", onDocPointer);
+  document.addEventListener("keydown", onDocKey);
+  cameraInput.addEventListener("change", () => {
+    const files = [...(cameraInput.files ?? [])];
+    cameraInput.value = "";
+    void addFiles(files);
   });
 
   /** The sent prompt shows up in the transcript a moment later: ask a few times, soon. */
@@ -1354,9 +1483,11 @@ export function detailView(ctx: Ctx, ref: PaneRef): View {
       for (const tm of [confirmTimer, bubbleTimer, fadeTimer, wakeTimer, ...kickTimers]) if (tm) clearTimeout(tm);
       kickTimers.clear();
       wakeTimer = null;
-      openTools.clear();
+      openTools = new Set();
       cache.clear();
       document.removeEventListener("visibilitychange", onVisible);
+      document.removeEventListener("pointerdown", onDocPointer);
+      document.removeEventListener("keydown", onDocKey);
     },
   };
 }

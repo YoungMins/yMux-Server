@@ -80,6 +80,19 @@ const CHECK_BOX = /^\[[ ✔✓√×xX]\]/;
 /** Whether the menu's options carry check boxes (a multi-select question). */
 export const isMultiSelect = (peek: Peek | null): boolean => !!peek && peek.menu.some((o) => CHECK_BOX.test(o.label));
 
+export interface BoxLabel {
+  checked: boolean;
+  /** The label without its `[ ]` / `[√]` prefix. */
+  text: string;
+}
+
+/** The check box a multi-select option label starts with, else null. Any mark inside the brackets means ticked. */
+export function parseCheckbox(label: string): BoxLabel | null {
+  const m = CHECK_BOX.exec(label);
+  if (!m) return null;
+  return { checked: m[0][1] !== " ", text: label.slice(m[0].length).trim() };
+}
+
 export interface FormSteps {
   /** The `form` command for each step the desktop offers now; null when it does not (or there is no menu id). */
   back: Cmd | null;

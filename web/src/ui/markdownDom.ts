@@ -1,6 +1,8 @@
 // Markdown tree -> DOM. Everything is built with h() and text nodes: no innerHTML, no attribute
 // takes text from the message, nothing is a link or an image (PROTOCOL.md 5.2: a link is shown as
 // its text and address).
+import { t } from "../i18n";
+import { copyText } from "./clipboard";
 import { h, type Child } from "./dom";
 import { parseMarkdown, plainText, type Align, type Block, type Inline } from "./markdown";
 
@@ -47,13 +49,30 @@ function block(b: Block): Node {
       return h("hr", { class: "md-hr" });
     case "quote":
       return h("blockquote", { class: "md-quote" }, ...b.c.map(block));
-    case "code":
-      return h(
-        "div",
-        { class: "md-codeblock" },
-        b.lang ? h("div", { class: "md-lang" }, b.lang) : null,
+    case "code": {
+      const box = h("div", { class: "md-codeblock" });
+      const wrap = h("button", { class: "md-codebtn", type: "button", "aria-pressed": "false" }, t("code.wrap"));
+      const copy = h("button", { class: "md-codebtn", type: "button" }, t("code.copy"));
+      let timer: ReturnType<typeof setTimeout> | null = null;
+      wrap.addEventListener("click", () => {
+        const on = box.classList.toggle("md-codeblock--wrap");
+        wrap.setAttribute("aria-pressed", String(on));
+      });
+      copy.addEventListener("click", () => {
+        void copyText(b.s).then((ok) => {
+          copy.textContent = t(ok ? "code.copied" : "code.copyFailed");
+          if (timer) clearTimeout(timer);
+          timer = setTimeout(() => {
+            copy.textContent = t("code.copy");
+          }, 1500);
+        });
+      });
+      box.append(
+        h("div", { class: "md-codebar" }, h("span", { class: "md-lang" }, b.lang), wrap, copy),
         h("pre", { class: "md-pre", tabindex: "0" }, h("code", null, b.s)),
       );
+      return box;
+    }
     case "list": {
       const items = b.items.map((it) =>
         h(

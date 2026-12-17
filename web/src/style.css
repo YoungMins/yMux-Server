@@ -674,37 +674,79 @@ a {
   animation-delay: 0.4s;
 }
 
-.msg-tool {
-  align-self: flex-start;
-  max-width: 100%;
-  margin: 0;
-  padding: 4px 10px;
-  border-radius: 999px;
+/* tool rows: a 44 px tap row with a chevron; open shows the whole line, a group lists its rows */
+.toolrow {
+  align-self: stretch;
+  min-width: 0;
+  border-radius: var(--r-sm);
   background: var(--raised);
   color: var(--muted);
+}
+
+.toolrow__head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: var(--tap);
+  padding: 4px 12px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: inherit;
   font: 0.78rem/1.3 ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  text-align: start;
+  cursor: pointer;
+}
+
+.toolrow__head .icon {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  transition: transform 0.15s;
+}
+
+[dir="rtl"] .toolrow__head .icon {
+  transform: scaleX(-1);
+}
+
+.toolrow.is-open > .toolrow__head .icon {
+  transform: rotate(90deg);
+}
+
+.toolrow__text {
+  flex: 1;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.msg-tools {
-  align-self: flex-start;
-  max-width: 100%;
-  color: var(--muted);
-  font-size: 0.85rem;
+.toolrow.is-open > .toolrow__head .toolrow__text {
+  overflow: visible;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
-.msg-tools > summary {
-  cursor: pointer;
+.toolrow__body {
+  display: none;
+  flex-direction: column;
+  gap: 4px;
+  padding: 0 6px 6px;
 }
 
-.msg-tools .msg-tool {
-  display: block;
-  width: fit-content;
-  margin-top: 6px;
+.toolrow.is-open > .toolrow__body {
+  display: flex;
 }
 
+.toolrow__body .toolrow {
+  background: var(--bg);
+}
+
+.dots--sm i {
+  width: 5px;
+  height: 5px;
+}
 /* pictures of the conversation: a tile per picture under its message, a viewer on a tap */
 .msg-toolrow {
   display: flex;
@@ -936,11 +978,50 @@ a {
   overflow: hidden;
 }
 
-.md-lang {
-  padding: 4px 12px;
+.md-codebar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 4px 0 12px;
   border-bottom: 1px solid var(--line);
+}
+
+.md-lang {
+  flex: 1;
+  min-width: 0;
   color: var(--muted);
   font-size: 0.75rem;
+}
+
+.md-codebtn {
+  min-height: 36px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.78rem;
+  cursor: pointer;
+}
+
+.md-codebtn[aria-pressed="true"] {
+  background: var(--bg);
+  color: var(--text);
+}
+
+.md-codeblock--wrap .md-pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.clip-scratch {
+  position: fixed;
+  top: 0;
+  inset-inline-start: 0;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
 }
 
 .md-pre {
@@ -1098,6 +1179,46 @@ a {
   cursor: default;
 }
 
+/* multi-select: a real check box; the terminal pointer is a ring, not a filled button */
+.optbtn--check {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.optbtn--pointer {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent);
+}
+
+.cbox {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border: 2px solid var(--muted);
+  border-radius: 6px;
+}
+
+.cbox .icon {
+  width: 16px;
+  height: 16px;
+  stroke-width: 3;
+}
+
+.cbox.is-on {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-text);
+}
+
+.optbtn__label {
+  flex: 1;
+  min-width: 0;
+}
+
 .bubble {
   align-self: flex-end;
   display: flex;
@@ -1127,12 +1248,117 @@ a {
   overflow-wrap: anywhere;
 }
 
+.bubble__row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
 .bubble__state {
   color: var(--muted);
   font-size: 0.8rem;
 }
 
+.bubble[data-state="failed"] .bubble__state {
+  color: var(--danger);
+}
+
+.bubble__retry {
+  min-height: var(--tap);
+  padding: 0 14px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--raised);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+
+.bubble__retry[hidden] {
+  display: none;
+}
+
+.conv__scroll > .bubble {
+  width: fit-content;
+  margin: 12px 0 0;
+  margin-inline-start: auto;
+}
+
+/* the pinned connection banner: outside the scroll area, so it never scrolls away */
+.connbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px calc(12px + env(safe-area-inset-right)) 4px calc(16px + env(safe-area-inset-left));
+  border-bottom: 1px solid var(--line);
+  background: var(--raised);
+  color: var(--text);
+  font-size: 0.9rem;
+}
+
+.connbar[hidden],
+.connbar__btn[hidden] {
+  display: none;
+}
+
+.connbar__text {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.connbar__btn {
+  flex: none;
+  min-height: var(--tap);
+  padding: 0 16px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+
+/* the "+" sheet above the composer */
+.addsheet {
+  position: absolute;
+  inset-inline-start: 0;
+  bottom: calc(100% + 8px);
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  min-width: 180px;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--bg);
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.25);
+}
+
+.addsheet[hidden],
+.addsheet__item[hidden] {
+  display: none;
+}
+
+.addsheet__item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: var(--tap);
+  padding: 0 14px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
 .composer {
+  position: relative;
   display: flex;
   align-items: flex-end;
   gap: 8px;
