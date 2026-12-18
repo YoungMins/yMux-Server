@@ -140,7 +140,7 @@ describe("managerMessage", () => {
   const ok = (result: string) => ({ ok: true as const, data: { result } });
   it("has words for every result of every action", () => {
     for (const [action, results] of [
-      ["start", ["starting", "already", "off", "tracking"]],
+      ["start", ["starting", "already", "off", "tracking", "no_root"]],
       ["stop", ["stopped", "none"]],
       ["stop_all", ["stopped", "none"]],
     ] as const) {
@@ -150,6 +150,8 @@ describe("managerMessage", () => {
   it("a result of another action, an unknown word or a bad shape is a plain failure", () => {
     expect(managerMessage("start", ok("stopped"))).toEqual({ kind: "key", key: "res.failed" });
     expect(managerMessage("stop", ok("starting"))).toEqual({ kind: "key", key: "res.failed" });
+    expect(managerMessage("stop", ok("no_root"))).toEqual({ kind: "key", key: "res.failed" }); // start only
+    expect(managerMessage("stop_all", ok("no_root"))).toEqual({ kind: "key", key: "res.failed" });
     expect(managerMessage("start", ok("whatever"))).toEqual({ kind: "key", key: "res.failed" });
     expect(managerMessage("start", { ok: true, data: null })).toEqual({ kind: "key", key: "res.failed" });
   });
@@ -160,6 +162,7 @@ describe("managerMessage", () => {
   it("startedOk is true only for `starting`", () => {
     expect(startedOk(ok("starting"))).toBe(true);
     expect(startedOk(ok("already"))).toBe(false);
+    expect(startedOk(ok("no_root"))).toBe(false); // no optimistic starting after it
     expect(startedOk({ ok: false, code: "timeout" })).toBe(false);
   });
 });
@@ -245,6 +248,16 @@ describe("ManagerNotes", () => {
     expect(n.localStart(A, sigOff)).toBe(1);
     // a different late answer still replaces the provisional one
     expect(n.settle(A, s, { kind: "key", key: "mgr.res.already" }, sigOff, 3)).toBe(true);
+  });
+  it("no_root ends the optimistic starting state", () => {
+    const n = new ManagerNotes();
+    const s = n.begin(A, "start");
+    n.settle(A, s, managerMessage("start", { ok: true, data: { result: "starting" } }), sigOff, 10, true);
+    expect(n.localStart(A, sigOff)).toBe(10);
+    const s2 = n.begin(A, "start");
+    n.settle(A, s2, managerMessage("start", { ok: true, data: { result: "no_root" } }), sigOff, 20, startedOk({ ok: true, data: { result: "no_root" } }));
+    expect(n.localStart(A, sigOff)).toBeNull();
+    expect(n.message(A, 21)).toEqual({ kind: "key", key: "mgr.res.no_root" });
   });
   it("announces starting -> on and starting -> failed once each, nothing else", () => {
     const n = new ManagerNotes();

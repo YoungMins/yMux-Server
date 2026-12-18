@@ -92,6 +92,7 @@ const RESULT_KEY: Record<string, Key> = {
   already: "mgr.res.already",
   off: "mgr.res.off",
   tracking: "mgr.res.tracking",
+  no_root: "mgr.res.no_root",
   stopped: "mgr.res.stopped",
   none: "mgr.res.none",
 };

@@ -235,6 +235,7 @@ export const en = {
   "mgr.noAsk": "The manager runs on your computer and acts without asking for permission.",
   "mgr.announce.on": "The manager is running.",
   "mgr.announce.failed": "The manager could not start.",
+  "mgr.res.no_root": "No work folder is set on your computer. Choose one in the Manager panel there.",
 } as const;
 
 export type Key = keyof typeof en;

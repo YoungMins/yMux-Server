@@ -123,7 +123,7 @@ export type Cmd =
 export const LINK_RESULTS = ["started", "stopped", "none", "busy", "gone", "failed", "refused"] as const;
 
 /** Results of the `manager` op, per action (PROTOCOL.md 5.2). */
-export const MANAGER_START_RESULTS = ["starting", "already", "off", "tracking"] as const;
+export const MANAGER_START_RESULTS = ["starting", "already", "off", "tracking", "no_root"] as const;
 export const MANAGER_STOP_RESULTS = ["stopped", "none"] as const;
 
 export const MANAGER_STATES = ["off", "starting", "on", "failed"] as const;

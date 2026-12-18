@@ -237,6 +237,7 @@ export const ru: Dict = {
   "mgr.noAsk": "Менеджер работает на вашем компьютере и действует без запроса разрешений.",
   "mgr.announce.on": "Менеджер запущен.",
   "mgr.announce.failed": "Не удалось запустить менеджера.",
+  "mgr.res.no_root": "На компьютере не задана рабочая папка. Выберите её в панели менеджера там.",
 };
 
 export const tr: Dict = {
@@ -476,6 +477,7 @@ export const tr: Dict = {
   "mgr.noAsk": "Yönetici bilgisayarınızda çalışır ve izin sormadan hareket eder.",
   "mgr.announce.on": "Yönetici çalışıyor.",
   "mgr.announce.failed": "Yönetici başlatılamadı.",
+  "mgr.res.no_root": "Bilgisayarınızda çalışma klasörü ayarlı değil. Orada Yönetici panelinden bir klasör seçin.",
 };
 
 export const de: Dict = {
@@ -715,6 +717,7 @@ export const de: Dict = {
   "mgr.noAsk": "Der Manager läuft auf deinem Computer und handelt, ohne um Erlaubnis zu fragen.",
   "mgr.announce.on": "Der Manager läuft.",
   "mgr.announce.failed": "Der Manager konnte nicht gestartet werden.",
+  "mgr.res.no_root": "Auf deinem Computer ist kein Arbeitsordner festgelegt. Wähle dort im Manager-Bereich einen aus.",
 };
 
 export const vi: Dict = {
@@ -954,4 +957,5 @@ export const vi: Dict = {
   "mgr.noAsk": "Trình quản lý chạy trên máy tính của bạn và hành động mà không hỏi quyền.",
   "mgr.announce.on": "Trình quản lý đang chạy.",
   "mgr.announce.failed": "Không khởi động được trình quản lý.",
+  "mgr.res.no_root": "Máy tính chưa đặt thư mục làm việc. Hãy chọn một thư mục trong bảng Trình quản lý ở đó.",
 };

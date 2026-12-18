@@ -237,6 +237,7 @@ export const ko: Dict = {
   "mgr.noAsk": "매니저는 컴퓨터에서 실행되며 허락을 묻지 않고 동작합니다.",
   "mgr.announce.on": "매니저가 실행 중입니다.",
   "mgr.announce.failed": "매니저를 시작하지 못했습니다.",
+  "mgr.res.no_root": "컴퓨터에 작업 폴더가 지정되어 있지 않습니다. 컴퓨터의 매니저 패널에서 선택하세요.",
 };
 
 export const ja: Dict = {
@@ -476,6 +477,7 @@ export const ja: Dict = {
   "mgr.noAsk": "マネージャーはパソコン上で動作し、許可を求めずに操作します。",
   "mgr.announce.on": "マネージャーが実行中です。",
   "mgr.announce.failed": "マネージャーを起動できませんでした。",
+  "mgr.res.no_root": "パソコンに作業フォルダが設定されていません。パソコンのマネージャーパネルで選んでください。",
 };
 
 export const zh: Dict = {
@@ -715,6 +717,7 @@ export const zh: Dict = {
   "mgr.noAsk": "管理器在你的电脑上运行，操作时不会征求许可。",
   "mgr.announce.on": "管理器正在运行。",
   "mgr.announce.failed": "管理器无法启动。",
+  "mgr.res.no_root": "电脑上未设置工作文件夹。请在电脑的管理器面板中选择一个。",
 };
 
 export const hi: Dict = {
@@ -954,4 +957,5 @@ export const hi: Dict = {
   "mgr.noAsk": "मैनेजर आपके कंप्यूटर पर चलता है और अनुमति पूछे बिना काम करता है।",
   "mgr.announce.on": "मैनेजर चल रहा है।",
   "mgr.announce.failed": "मैनेजर शुरू नहीं हो सका।",
+  "mgr.res.no_root": "आपके कंप्यूटर पर कोई वर्क फ़ोल्डर तय नहीं है। वहाँ मैनेजर पैनल में एक चुनें।",
 };

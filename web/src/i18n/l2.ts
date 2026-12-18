@@ -237,6 +237,7 @@ export const es: Dict = {
   "mgr.noAsk": "El gestor se ejecuta en tu ordenador y actúa sin pedir permiso.",
   "mgr.announce.on": "El gestor está en ejecución.",
   "mgr.announce.failed": "El gestor no pudo iniciarse.",
+  "mgr.res.no_root": "No hay una carpeta de trabajo en tu ordenador. Elige una en el panel del gestor allí.",
 };
 
 export const fr: Dict = {
@@ -476,6 +477,7 @@ export const fr: Dict = {
   "mgr.noAsk": "Le gestionnaire s'exécute sur votre ordinateur et agit sans demander d'autorisation.",
   "mgr.announce.on": "Le gestionnaire est en cours d'exécution.",
   "mgr.announce.failed": "Le gestionnaire n'a pas pu démarrer.",
+  "mgr.res.no_root": "Aucun dossier de travail n'est défini sur votre ordinateur. Choisissez-en un dans le panneau du gestionnaire, là-bas.",
 };
 
 export const ar: Dict = {
@@ -715,6 +717,7 @@ export const ar: Dict = {
   "mgr.noAsk": "يعمل المدير على حاسوبك ويتصرف دون طلب إذن.",
   "mgr.announce.on": "المدير قيد التشغيل.",
   "mgr.announce.failed": "تعذّر بدء المدير.",
+  "mgr.res.no_root": "لم يتم تحديد مجلد عمل على حاسوبك. اخترْ واحدًا من لوحة المدير هناك.",
 };
 
 export const pt: Dict = {
@@ -954,4 +957,5 @@ export const pt: Dict = {
   "mgr.noAsk": "O gerente é executado no seu computador e age sem pedir permissão.",
   "mgr.announce.on": "O gerente está em execução.",
   "mgr.announce.failed": "Não foi possível iniciar o gerente.",
+  "mgr.res.no_root": "Nenhuma pasta de trabalho está definida no seu computador. Escolha uma no painel do gerente lá.",
 };
