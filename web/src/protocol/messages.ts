@@ -112,6 +112,8 @@ export type Cmd =
   | { op: "prompt"; pane: string; text: string; queue: boolean; images?: string[]; files?: string[] }
   | { op: "link"; pane: string; action: "start"; text: string }
   | { op: "link"; pane: string; action: "stop" }
+  | { op: "manager"; action: "start"; resume: boolean }
+  | { op: "manager"; action: "stop" | "stop_all" }
   | { op: "upload"; upload: string; idx: number; size: number; sha256: string; data: string }
   | { op: "file"; file: string; idx: number; size: number; sha256: string; name: string; data: string }
   | { op: "file"; file: string; cancel: true };
@@ -119,6 +121,46 @@ export type Cmd =
 /** Pictures attached to a prompt (PROTOCOL.md 5.2, `upload`): parts, limits and ids. */
 /** Results of the `link` op (PROTOCOL.md 5.2). */
 export const LINK_RESULTS = ["started", "stopped", "none", "busy", "gone", "failed", "refused"] as const;
+
+/** Results of the `manager` op, per action (PROTOCOL.md 5.2). */
+export const MANAGER_START_RESULTS = ["starting", "already", "off", "tracking"] as const;
+export const MANAGER_STOP_RESULTS = ["stopped", "none"] as const;
+
+export const MANAGER_STATES = ["off", "starting", "on", "failed"] as const;
+export const MANAGER_AGENTS = ["claude", "codex"] as const;
+export const MANAGER_ERRORS = ["tracking", "agent_missing", "workspace_limit", "other"] as const;
+/** The `manager` object of a `list` reply or a `panes` push (PROTOCOL.md 5.2); only a valid one is ever kept. */
+export interface ManagerInfo {
+  state: (typeof MANAGER_STATES)[number];
+  /** The manager's pane; "" unless the desktop knows it (`on`, sometimes `starting`). */
+  pane: string;
+  agent: (typeof MANAGER_AGENTS)[number];
+  allowed: boolean;
+  /** Fixed word; "" unless `failed`. */
+  error: (typeof MANAGER_ERRORS)[number] | "";
+}
+
+/**
+ * Strict: an unknown state, agent or error word, a non-boolean `allowed`, a `pane` that is not a UUID
+ * (or is set in `off` / `failed`) or an `error` outside `failed` makes the whole object null (ignored).
+ * A `failed` with no error word counts as `other`.
+ */
+export function parseManager(v: unknown): ManagerInfo | null {
+  const r = asRec(v);
+  if (!r) return null;
+  const state = MANAGER_STATES.find((s) => s === r.state);
+  const agent = MANAGER_AGENTS.find((a) => a === r.agent);
+  if (!state || !agent || typeof r.allowed !== "boolean") return null;
+  const pane = r.pane === undefined || r.pane === "" ? "" : isUuid(r.pane) ? r.pane : null;
+  if (pane === null || (pane !== "" && (state === "off" || state === "failed"))) return null;
+  let error: ManagerInfo["error"] = "";
+  if (r.error !== undefined && r.error !== "") {
+    const e = MANAGER_ERRORS.find((x) => x === r.error);
+    if (!e || state !== "failed") return null;
+    error = e;
+  } else if (state === "failed") error = "other";
+  return { state, pane, agent, allowed: r.allowed, error };
+}
 
 export const UPLOAD_PART_BYTES = 32768;
 export const MAX_UPLOAD_BYTES = 8 * 1024 * 1024;
@@ -219,7 +261,7 @@ export interface Prev {
 
 export type Body =
   | { k: "session"; session: string; cap: Cap; name: string; open: string; nowMs: number | null; prev: Prev | null; app: string | undefined }
-  | ({ k: "panes"; panes: Pane[] } & Envelope)
+  | ({ k: "panes"; panes: Pane[]; manager: ManagerInfo | null } & Envelope)
   | ({ k: "reply"; re: number; result: ReplyResult; ref: string | null } & Envelope)
   | ({ k: "reopen" } & Envelope);
 
@@ -355,6 +397,12 @@ function strList(v: unknown, maxItems: number, maxLen: number): string[] {
 /** True when the first non-blank character is `!` (the desktop refuses such a prompt). */
 export function startsWithBang(text: string): boolean {
   return text.trimStart().startsWith("!");
+}
+
+/** The `manager` object of a `list` reply; null when absent (an older desktop) or invalid. */
+export function parseListManager(data: unknown): ManagerInfo | null {
+  const r = asRec(data);
+  return r ? parseManager(r.manager) : null;
 }
 
 export function parseListData(data: unknown): Pane[] | null {
@@ -533,7 +581,7 @@ export function parseBody(text: unknown): Body | null {
       };
     }
     case "panes":
-      return Array.isArray(r.panes) ? { k: "panes", panes: parsePanes(r.panes), ...envelope(r) } : null;
+      return Array.isArray(r.panes) ? { k: "panes", panes: parsePanes(r.panes), manager: parseManager(r.manager), ...envelope(r) } : null;
     case "reopen":
       return { k: "reopen", ...envelope(r) };
     case "reply": {
@@ -638,6 +686,9 @@ export function validateCmd(cmd: Cmd): string | null {
         cmd.text.length <= MAX_PROMPT_CHARS
         ? null
         : "bad_request";
+    case "manager":
+      if (cmd.action === "start") return typeof cmd.resume === "boolean" && Object.keys(cmd).length === 3 ? null : "bad_request";
+      return (cmd.action === "stop" || cmd.action === "stop_all") && Object.keys(cmd).length === 2 ? null : "bad_request";
     case "upload":
       return typeof cmd.upload === "string" &&
         UPLOAD_ID_RE.test(cmd.upload) &&

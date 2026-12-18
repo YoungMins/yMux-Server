@@ -168,7 +168,9 @@ export function detailView(ctx: Ctx, ref: PaneRef): View {
   const title = h("h1", { class: "topbar__title" });
   const subText = h("span", { class: "topbar__subtext" });
   const acct = h("span", { class: "topbar__acct" });
-  const sub = h("span", { class: "topbar__sub" }, subText, acct);
+  const mgrBadge = h("span", { class: "mbadge" }, t("mgr.title"));
+  mgrBadge.hidden = true;
+  const sub = h("span", { class: "topbar__sub" }, subText, acct, mgrBadge);
   let acctSig = "";
   const connText = h("span", { class: "connbar__text" });
   const connRetry = h("button", { class: "connbar__btn", type: "button" }, t("action.retry"));
@@ -962,6 +964,8 @@ export function detailView(ctx: Ctx, ref: PaneRef): View {
     const name = remote ? computerName(desktopName(remote.state.session?.name, ctx.fleet.get(ref.desktopId)?.pairing.desktopName ?? "")) : "";
     const since = p && p.since_ms > 0 ? ` ${formatSince(p.since_ms, Date.now(), currentLang())}` : "";
     subText.textContent = [`${statusText(status())}${since}`, name].filter((s) => s !== "").join(" · ");
+    const m = remote?.state.manager;
+    mgrBadge.hidden = !(m && m.pane === paneId && (m.state === "on" || m.state === "starting"));
     const aSig = `${p?.account ?? ""}|${p?.accountColor ?? ""}`;
     if (aSig !== acctSig) {
       acctSig = aSig;

@@ -2067,3 +2067,84 @@ a {
   white-space: nowrap;
 }
 
+
+/* ---- manager card and badge ------------------------------------------------------------ */
+
+.mgr {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 8px 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--raised);
+}
+
+.mgr__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+}
+
+.mgr__title {
+  font-size: 1rem;
+  font-weight: 650;
+}
+
+.mgr__state {
+  min-width: 0;
+  color: var(--muted);
+  font-size: 0.85rem;
+  overflow-wrap: anywhere;
+}
+
+.mgr--starting .mgr__state {
+  color: var(--accent);
+}
+
+.mgr--stalled .mgr__state,
+.mgr--failed .mgr__line {
+  color: var(--attn);
+}
+
+.mgr__line {
+  color: var(--muted);
+  font-size: 0.9rem;
+  overflow-wrap: anywhere;
+}
+
+.mgr__btns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.mgr__btns .btn {
+  flex: 1 1 auto;
+  background-clip: padding-box;
+}
+
+.mgr .btn--quiet {
+  border: 1px solid var(--line);
+  background: var(--bg);
+}
+
+.mbadge {
+  flex: none;
+  align-self: center;
+  margin-inline-start: 6px;
+  padding: 0 8px;
+  border: 1px solid var(--accent);
+  border-radius: 999px;
+  color: var(--accent);
+  font-size: 0.75rem;
+  font-weight: 650;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+
+.mbadge[hidden] {
+  display: none;
+}

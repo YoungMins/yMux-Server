@@ -1,6 +1,7 @@
 import { currentLang, t, type Key } from "../i18n";
 import { desktopName } from "../model/desktops";
 import { listSections, rowSubtitle, showsComputers, subtitleContext } from "../model/chat";
+import { ManagerNotes } from "../model/manager";
 import { collapseKey, groupPanes, parseCollapsed, serializeCollapsed, summaryParts, toggleCollapsed, type PaneGroup, type StatusCounts } from "../model/groups";
 import { comparePanes, formatSince } from "../model/panes";
 import { paneHash, paneKey } from "../model/route";
@@ -8,6 +9,7 @@ import type { Pane } from "../protocol/messages";
 import { accountBadge, connectionNotice, computerName, installHint, offlineSinceText, onlineText, statusDot, statusText } from "./common";
 import { h, setChildren } from "./dom";
 import { icon } from "./icons";
+import { cardStamp, managerCardEl } from "./managerCard";
 import type { Ctx, View } from "./view";
 
 const COLLAPSED_STORE = "ymux-remote-collapsed";
@@ -53,6 +55,10 @@ export function tickSince(root: ParentNode): void {
 
 export function listView(ctx: Ctx): ListView {
   const body = h("div", { class: "list" });
+  const live = h("div", { class: "sr-only", role: "status", "aria-live": "polite" });
+  const notes = new ManagerNotes();
+  /** The phase each manager card was drawn in, so the clock can redraw one that has since stalled. */
+  const drawn = new Map<string, string>();
   const el = h(
     "div",
     { class: "pane-col" },
@@ -62,12 +68,14 @@ export function listView(ctx: Ctx): ListView {
       h("h1", { class: "topbar__title" }, t("app.name")),
       h("a", { class: "iconbtn", href: "#settings", "aria-label": t("nav.settings") }, icon("settings")),
     ),
-    h("div", { class: "scroll" }, body),
+    h("div", { class: "scroll" }, body, live),
   );
   let selected: string | null = null;
 
   const row = (desktopId: string, p: Pane, computer: string | null, inGroup: boolean): HTMLElement => {
     const key = paneKey({ desktopId, pane: p.pane });
+    const mgr = ctx.fleet.get(desktopId)?.remote.state.manager;
+    const isManager = !!mgr && mgr.pane === p.pane && (mgr.state === "on" || mgr.state === "starting");
     // the computer's header (shown whenever `computer` is given) and the group header already say these
     const ctxt = subtitleContext({ ws: p.ws, computer, inGroup, computerHeader: computer !== null });
     const subText = h("span", {
@@ -96,6 +104,7 @@ export function listView(ctx: Ctx): ListView {
           "span",
           { class: "row__top" },
           h("span", { class: "row__title" }, p.title || t("list.untitled")),
+          isManager ? h("span", { class: "mbadge" }, t("mgr.title")) : null,
           p.status === "waiting" ? h("span", { class: "pill" }, t("list.needsAnswer")) : null,
         ),
         sub,
@@ -143,6 +152,8 @@ export function listView(ctx: Ctx): ListView {
 
   const render = (): void => {
     const entries = ctx.fleet.entries();
+    notes.prune(entries.map((e) => e.pairing.desktopId));
+    const focused = (document.activeElement as HTMLElement | null)?.dataset?.mgr ?? null;
     const sections = listSections(
       entries.map((e) => ({
         desktopId: e.pairing.desktopId,
@@ -175,6 +186,17 @@ export function listView(ctx: Ctx): ListView {
         );
         if (notice) parts.push(h("p", { class: "notice", role: "status" }, notice));
       }
+      const card = managerCardEl({
+        desktopId: s.desktopId,
+        remote: entry.remote,
+        notes,
+        refresh: render,
+        announce: (text) => {
+          live.textContent = text;
+        },
+        open: (pane) => ctx.go(paneHash({ desktopId: s.desktopId, pane })),
+      });
+      if (card) parts.push(card);
       if (s.panes.length === 0 && entry.remote.state.panes !== null) {
         parts.push(h("p", { class: "muted pad" }, t("list.empty")));
       }
@@ -189,11 +211,24 @@ export function listView(ctx: Ctx): ListView {
     }
     setChildren(body, ...parts);
     tickSince(body);
+    drawn.clear();
+    for (const c of body.querySelectorAll<HTMLElement>("[data-desk]")) drawn.set(c.dataset.desk ?? "", c.dataset.stamp ?? "");
+    // a repaint must not drop the keyboard focus from a card button
+    if (focused) for (const b of body.querySelectorAll<HTMLElement>("[data-mgr]")) if (b.dataset.mgr === focused && !(b as HTMLButtonElement).disabled) b.focus();
   };
 
   render();
   const unsub = ctx.fleet.subscribe(render);
-  const timer = setInterval(() => tickSince(body), 1000);
+  const timer = setInterval(() => {
+    tickSince(body);
+    // a card changes by the clock alone when it stalls, when a result line fades, or when an armed button lapses
+    const now = Date.now();
+    for (const e of ctx.fleet.entries()) {
+      const id = e.pairing.desktopId;
+      const have = drawn.get(id);
+      if (have !== undefined && have !== cardStamp(id, e.remote, notes, now)) return render();
+    }
+  }, 1000);
   return {
     el,
     select: (key) => {

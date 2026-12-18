@@ -251,6 +251,14 @@ The protocol knows the `link` op (PROTOCOL.md 5.2): a device can start a link co
 It needs a yMux that knows the op; an older one answers `unknown_op`. Like `prompt`, a `link` command
 whose outcome is unknown is never sent again automatically.
 
+### The manager
+
+The `manager` op (PROTOCOL.md 5.2) lets a device start (prompt permission) or stop (respond permission) the
+manager agent on the desktop, if the desktop's setting for starting it from a device is on. The agent list shows a
+card per computer with the manager's state (off, starting, running, failed); a running manager is an ordinary
+agent pane with a "Manager" badge, so chat, prompts and answers need nothing new. The relay needs no change: the
+op travels in a sealed body like every other. An older yMux answers `unknown_op`.
+
 ### Several computers
 
 To follow more than one computer from one phone, connect each yMux to the same server with the

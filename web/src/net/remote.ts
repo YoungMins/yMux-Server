@@ -1,4 +1,5 @@
 // Ties connection, sealing, session rules, command router and the live state the screens read.
+import { managerSig } from "../model/manager";
 import { b64uEncode } from "../protocol/encoding";
 import {
   buildOpenBody,
@@ -6,8 +7,10 @@ import {
   needsReopen,
   parseBody,
   parseListData,
+  parseListManager,
   type Cap,
   type Cmd,
+  type ManagerInfo,
   type Pane,
   type ReplyResult,
 } from "../protocol/messages";
@@ -24,6 +27,10 @@ export interface RemoteState {
   session: { cap: Cap; name: string } | null;
   /** null until the first `list` answered. */
   panes: Pane[] | null;
+  /** The manager's state from the last `list` / `panes`; null from an older desktop or when invalid. */
+  manager: ManagerInfo | null;
+  /** When `manager` last changed (epoch ms); 0 while null. */
+  managerSince: number;
   /** Bodies ignored by the session rules or that did not open (debug indicator only). */
   dropped: number;
   /** When this page saw the computer go from reachable to not (epoch ms), else null. */
@@ -52,6 +59,8 @@ export class Remote {
     desktopOnline: false,
     session: null,
     panes: null,
+    manager: null,
+    managerSince: 0,
     dropped: 0,
     offlineSince: null,
   };
@@ -171,10 +180,16 @@ export class Remote {
     const r = await this.router.request({ op: "list" });
     if (r.ok) {
       const panes = parseListData(r.data);
-      if (panes) this.set({ panes });
+      if (panes) this.set({ panes, ...this.managerPatch(parseListManager(r.data)) });
     } else if (r.code === "timeout") {
       this.conn.reconnectNow();
     }
+  }
+
+  /** A new `manager` value, with the time it changed (unchanged value: unchanged time). */
+  private managerPatch(m: ManagerInfo | null): Pick<RemoteState, "manager" | "managerSince"> {
+    if (managerSig(m) === managerSig(this.state.manager)) return { manager: m, managerSince: this.state.managerSince };
+    return { manager: m, managerSince: m ? Date.now() : 0 };
   }
 
   private dropSession(): void {
@@ -254,7 +269,7 @@ export class Remote {
       }, REOPEN_EVERY_MS);
       void this.refreshList();
     } else if (b.k === "panes") {
-      this.set({ panes: b.panes });
+      this.set({ panes: b.panes, ...this.managerPatch(b.manager) });
     } else if (b.k === "reply") {
       if (b.re === 0 && !b.result.ok) this.router.handleRef(b.ref);
       else this.router.handleReply(b.re, b.result);

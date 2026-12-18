@@ -93,9 +93,9 @@ class Desk {
       v: 1,
     });
   }
-  panes(at: number, title = "t"): Promise<void> {
+  panes(at: number, title = "t", manager?: unknown): Promise<void> {
     const pane = { pane: PANE, ws: "w", title, kind: "claude", status: "idle", since_ms: 0, queued: 0 };
-    return this.say({ k: "panes", panes: [pane], session: this.session, n: ++this.n, at_ms: at });
+    return this.say({ k: "panes", panes: [pane], ...(manager === undefined ? {} : { manager }), session: this.session, n: ++this.n, at_ms: at });
   }
 }
 
@@ -117,6 +117,29 @@ async function started() {
   await vi.waitFor(async () => expect((await desk.cmds()).some((c) => c.plain.cmd?.op === "list")).toBe(true));
   return { p, remote, desk };
 }
+
+describe("manager state", () => {
+  const off = { state: "off", pane: "", agent: "claude", allowed: true, error: "" };
+  it("a push carries it into the state; an unchanged object keeps its time; a bad or absent one clears it", async () => {
+    const { remote, desk } = await started();
+    expect(remote.state.manager).toBeNull();
+    await desk.panes(Date.now(), "a", off);
+    await vi.waitFor(() => expect(remote.state.manager?.state).toBe("off"));
+    const since = remote.state.managerSince;
+    expect(since).toBeGreaterThan(0);
+    await new Promise((r) => setTimeout(r, 15));
+    await desk.panes(Date.now(), "b", off);
+    await vi.waitFor(() => expect(remote.state.panes?.[0]?.title).toBe("b"));
+    expect(remote.state.managerSince).toBe(since);
+    await desk.panes(Date.now(), "c", { ...off, state: "starting" });
+    await vi.waitFor(() => expect(remote.state.manager?.state).toBe("starting"));
+    expect(remote.state.managerSince).toBeGreaterThan(since);
+    await desk.panes(Date.now(), "d", { ...off, state: "bogus" });
+    await vi.waitFor(() => expect(remote.state.panes?.[0]?.title).toBe("d"));
+    expect(remote.state.manager).toBeNull();
+    remote.stop();
+  });
+});
 
 describe("freshness", () => {
   it("drops a body whose at_ms is more than 30 s old and counts it; a fresh one is accepted", async () => {
