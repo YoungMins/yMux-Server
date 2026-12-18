@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ARM_MS, MSG_MS, ManagerNotes, STALL_MS, failureKey, managerCard, managerMessage, managerSig, startedOk, type CardInput } from "./manager";
+import { ARM_MS, MSG_MS, ManagerNotes, STALL_MS, failureKey, isErrorMsg, managerCard, managerMessage, managerSig, startedOk, type CardInput } from "./manager";
 import { parseBody, parseListManager, parseManager, validateCmd, type Cmd, type ManagerInfo } from "../protocol/messages";
 
 const PANE = "11111111-1111-4111-8111-111111111111";
@@ -106,9 +106,12 @@ describe("managerCard", () => {
       expect(card({ ...o, info: info({ state: "on", pane: PANE }) })).toMatchObject({ open: "enabled", stop: "disabled", stopAll: "disabled" });
     }
   });
-  it("starting: progress, every button disabled", () => {
+  it("starting: progress, Start disabled, a pending start can be cancelled (Stop, Stop everything)", () => {
     const c = card({ info: info({ state: "starting" }) });
-    expect(c).toMatchObject({ phase: "starting", resume: "disabled", fresh: "disabled", stop: "disabled", stopAll: "hidden", open: "hidden" });
+    expect(c).toMatchObject({ phase: "starting", resume: "disabled", fresh: "disabled", stop: "enabled", stopAll: "enabled", open: "hidden" });
+    expect(card({ info: info({ state: "starting" }), cap: "prompt" })).toMatchObject({ stop: "enabled" });
+    expect(card({ info: info({ state: "starting" }), cap: "view" })).toMatchObject({ stop: "hidden", stopAll: "hidden" });
+    expect(card({ info: info({ state: "starting" }), ready: false })).toMatchObject({ stop: "disabled", stopAll: "disabled" });
   });
   it("failed: the reason and Start again", () => {
     const c = card({ info: info({ state: "failed", error: "tracking" }) });
@@ -123,7 +126,7 @@ describe("managerCard", () => {
     const starting = info({ state: "starting" });
     expect(card({ info: starting, since: 1000, now: 1000 + STALL_MS - 1 }).phase).toBe("starting");
     const c = card({ info: starting, since: 1000, now: 1000 + STALL_MS });
-    expect(c).toMatchObject({ phase: "stalled", resume: "hidden", fresh: "hidden", stop: "enabled" });
+    expect(c).toMatchObject({ phase: "stalled", resume: "hidden", fresh: "hidden", stop: "enabled", stopAll: "enabled" });
   });
   it("a start answered `starting` while the state still says off reads as starting, and stalls the same way", () => {
     expect(card({ localStart: 1500 }).phase).toBe("starting");
@@ -141,10 +144,10 @@ describe("managerMessage", () => {
   it("has words for every result of every action", () => {
     for (const [action, results] of [
       ["start", ["starting", "already", "off", "tracking", "no_root"]],
-      ["stop", ["stopped", "none"]],
+      ["stop", ["stopped", "none", "failed"]],
       ["stop_all", ["stopped", "none"]],
     ] as const) {
-      for (const r of results) expect(managerMessage(action, ok(r)), `${action}:${r}`).toEqual({ kind: "key", key: `mgr.res.${r}` });
+      for (const r of results) expect(managerMessage(action, ok(r)), `${action}:${r}`).toEqual({ kind: "key", key: r === "failed" ? "mgr.res.stopFailed" : `mgr.res.${r}` });
     }
   });
   it("a result of another action, an unknown word or a bad shape is a plain failure", () => {
@@ -152,12 +155,21 @@ describe("managerMessage", () => {
     expect(managerMessage("stop", ok("starting"))).toEqual({ kind: "key", key: "res.failed" });
     expect(managerMessage("stop", ok("no_root"))).toEqual({ kind: "key", key: "res.failed" }); // start only
     expect(managerMessage("stop_all", ok("no_root"))).toEqual({ kind: "key", key: "res.failed" });
+    expect(managerMessage("stop_all", ok("failed"))).toEqual({ kind: "key", key: "res.failed" }); // stop only
+    expect(managerMessage("start", ok("failed"))).toEqual({ kind: "key", key: "res.failed" });
     expect(managerMessage("start", ok("whatever"))).toEqual({ kind: "key", key: "res.failed" });
     expect(managerMessage("start", { ok: true, data: null })).toEqual({ kind: "key", key: "res.failed" });
   });
   it("errors pass through as codes (forbidden, timeout, offline); unknown_op means an old desktop", () => {
     for (const code of ["forbidden", "timeout", "offline", "no_session"]) expect(managerMessage("start", { ok: false, code })).toEqual({ kind: "error", code });
     expect(managerMessage("stop", { ok: false, code: "unknown_op" })).toEqual({ kind: "key", key: "mgr.tooOld" });
+  });
+  it("a failed stop and plain failures read as errors; results do not", () => {
+    expect(isErrorMsg(managerMessage("stop", ok("failed")))).toBe(true);
+    expect(isErrorMsg(managerMessage("stop", ok("nope")))).toBe(true);
+    expect(isErrorMsg(managerMessage("stop", { ok: false, code: "timeout" }))).toBe(true);
+    expect(isErrorMsg(managerMessage("stop", ok("stopped")))).toBe(false);
+    expect(isErrorMsg(managerMessage("start", ok("no_root")))).toBe(false);
   });
   it("startedOk is true only for `starting`", () => {
     expect(startedOk(ok("starting"))).toBe(true);

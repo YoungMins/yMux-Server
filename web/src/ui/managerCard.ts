@@ -1,7 +1,7 @@
 // The manager card at the top of a computer's agent list (PROTOCOL.md 5.2, `manager`).
 // State and words come from model/manager.ts; this only draws them and sends the commands.
 import { t, type Key } from "../i18n";
-import { failureKey, managerCard, managerMessage, managerSig, startedOk, type BtnState, type Card, type ArmKey, type ManagerAction, type ManagerNotes, type Msg } from "../model/manager";
+import { failureKey, isErrorMsg, managerCard, managerMessage, managerSig, startedOk, type BtnState, type Card, type ArmKey, type ManagerAction, type ManagerNotes, type Msg } from "../model/manager";
 import { isOnline, type Remote } from "../net/remote";
 import type { Cmd } from "../protocol/messages";
 import { errorText } from "./common";
@@ -102,7 +102,7 @@ export function managerCardEl(env: CardEnv): HTMLElement | null {
     h("div", { class: "mgr__head" }, h("h2", { class: "mgr__title", tabindex: "-1", "data-mgr": `${desktopId}:head` }, t("mgr.title")), h("span", { class: "mgr__state" }, stateText)),
     line ? h("p", { class: "mgr__line" }, line) : null,
     starting ? h("p", { class: "mgr__line" }, t("mgr.noAsk")) : null,
-    note ? h("p", { class: "mgr__line mgr__note" }, msgText(note)) : null,
+    note ? h("p", { class: `mgr__line mgr__note${isErrorMsg(note) ? " mgr__note--error" : ""}`, role: isErrorMsg(note) ? "alert" : null }, msgText(note)) : null,
     starts.length > 0 ? h("div", { class: "mgr__btns mgr__btns--apart" }, ...starts) : null,
     buttons.length > 0 ? h("div", { class: "mgr__btns" }, ...buttons) : null,
   );

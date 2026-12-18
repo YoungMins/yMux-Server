@@ -238,6 +238,7 @@ export const ru: Dict = {
   "mgr.announce.on": "Менеджер запущен.",
   "mgr.announce.failed": "Не удалось запустить менеджера.",
   "mgr.res.no_root": "На компьютере не задана рабочая папка. Выберите её в панели менеджера там.",
+  "mgr.res.stopFailed": "Не удалось остановить менеджера. Проверьте компьютер.",
 };
 
 export const tr: Dict = {
@@ -478,6 +479,7 @@ export const tr: Dict = {
   "mgr.announce.on": "Yönetici çalışıyor.",
   "mgr.announce.failed": "Yönetici başlatılamadı.",
   "mgr.res.no_root": "Bilgisayarınızda çalışma klasörü ayarlı değil. Orada Yönetici panelinden bir klasör seçin.",
+  "mgr.res.stopFailed": "Yönetici durdurulamadı. Bilgisayarı kontrol edin.",
 };
 
 export const de: Dict = {
@@ -718,6 +720,7 @@ export const de: Dict = {
   "mgr.announce.on": "Der Manager läuft.",
   "mgr.announce.failed": "Der Manager konnte nicht gestartet werden.",
   "mgr.res.no_root": "Auf deinem Computer ist kein Arbeitsordner festgelegt. Wähle dort im Manager-Bereich einen aus.",
+  "mgr.res.stopFailed": "Der Manager konnte nicht gestoppt werden. Prüfe den Computer.",
 };
 
 export const vi: Dict = {
@@ -958,4 +961,5 @@ export const vi: Dict = {
   "mgr.announce.on": "Trình quản lý đang chạy.",
   "mgr.announce.failed": "Không khởi động được trình quản lý.",
   "mgr.res.no_root": "Máy tính chưa đặt thư mục làm việc. Hãy chọn một thư mục trong bảng Trình quản lý ở đó.",
+  "mgr.res.stopFailed": "Không dừng được trình quản lý. Hãy kiểm tra máy tính.",
 };

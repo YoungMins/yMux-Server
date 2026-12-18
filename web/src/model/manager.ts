@@ -3,6 +3,7 @@
 import type { Key } from "../i18n";
 import {
   MANAGER_START_RESULTS,
+  MANAGER_STOP_ALL_RESULTS,
   MANAGER_STOP_RESULTS,
   capAllows,
   type Cap,
@@ -78,8 +79,9 @@ export function managerCard(a: CardInput): Card {
     resume: startable ? gate(canStart) : phase === "starting" ? gate(canStart, false) : "hidden",
     fresh: startable ? gate(canStart) : phase === "starting" ? gate(canStart, false) : "hidden",
     open: phase === "on" && m.pane !== "" ? "enabled" : "hidden",
-    stop: phase === "on" || phase === "stalled" ? gate(canStop) : phase === "starting" ? gate(canStop, false) : "hidden",
-    stopAll: phase === "on" ? gate(canStop) : "hidden",
+    // a pending start can be cancelled too
+    stop: phase === "on" || phase === "starting" || phase === "stalled" ? gate(canStop) : "hidden",
+    stopAll: phase === "on" || phase === "starting" || phase === "stalled" ? gate(canStop) : "hidden",
     needsSwitch: startable && !m.allowed && capAllows(a.cap, "prompt"),
     error: phase === "failed" ? m.error || "other" : "",
   };
@@ -95,15 +97,19 @@ const RESULT_KEY: Record<string, Key> = {
   no_root: "mgr.res.no_root",
   stopped: "mgr.res.stopped",
   none: "mgr.res.none",
+  failed: "mgr.res.stopFailed",
 };
 
 /** The words for one reply: a result word of that action, else an error code, else a plain failure. */
 export function managerMessage(action: ManagerAction, r: ReplyResult): Msg {
   if (!r.ok) return r.code === "unknown_op" ? { kind: "key", key: "mgr.tooOld" } : { kind: "error", code: r.code };
   const word = (r.data as { result?: unknown } | null)?.result;
-  const allowed: readonly string[] = action === "start" ? MANAGER_START_RESULTS : MANAGER_STOP_RESULTS;
+  const allowed: readonly string[] = action === "start" ? MANAGER_START_RESULTS : action === "stop" ? MANAGER_STOP_RESULTS : MANAGER_STOP_ALL_RESULTS;
   return typeof word === "string" && allowed.includes(word) ? { kind: "key", key: RESULT_KEY[word]! } : { kind: "key", key: "res.failed" };
 }
+
+/** Messages that report something that went wrong (drawn as an error). */
+export const isErrorMsg = (m: Msg): boolean => m.kind === "error" || m.key === "res.failed" || m.key === "mgr.res.stopFailed";
 
 /** True when the reply says a start is under way. */
 export const startedOk = (r: ReplyResult): boolean => r.ok && (r.data as { result?: unknown } | null)?.result === "starting";

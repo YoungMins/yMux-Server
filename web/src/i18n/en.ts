@@ -236,6 +236,7 @@ export const en = {
   "mgr.announce.on": "The manager is running.",
   "mgr.announce.failed": "The manager could not start.",
   "mgr.res.no_root": "No work folder is set on your computer. Choose one in the Manager panel there.",
+  "mgr.res.stopFailed": "Could not stop the manager. Check the PC.",
 } as const;
 
 export type Key = keyof typeof en;

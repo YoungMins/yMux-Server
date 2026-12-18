@@ -238,6 +238,7 @@ export const es: Dict = {
   "mgr.announce.on": "El gestor está en ejecución.",
   "mgr.announce.failed": "El gestor no pudo iniciarse.",
   "mgr.res.no_root": "No hay una carpeta de trabajo en tu ordenador. Elige una en el panel del gestor allí.",
+  "mgr.res.stopFailed": "No se pudo detener el gestor. Revisa el ordenador.",
 };
 
 export const fr: Dict = {
@@ -478,6 +479,7 @@ export const fr: Dict = {
   "mgr.announce.on": "Le gestionnaire est en cours d'exécution.",
   "mgr.announce.failed": "Le gestionnaire n'a pas pu démarrer.",
   "mgr.res.no_root": "Aucun dossier de travail n'est défini sur votre ordinateur. Choisissez-en un dans le panneau du gestionnaire, là-bas.",
+  "mgr.res.stopFailed": "Impossible d'arrêter le gestionnaire. Vérifiez l'ordinateur.",
 };
 
 export const ar: Dict = {
@@ -718,6 +720,7 @@ export const ar: Dict = {
   "mgr.announce.on": "المدير قيد التشغيل.",
   "mgr.announce.failed": "تعذّر بدء المدير.",
   "mgr.res.no_root": "لم يتم تحديد مجلد عمل على حاسوبك. اخترْ واحدًا من لوحة المدير هناك.",
+  "mgr.res.stopFailed": "تعذّر إيقاف المدير. تحقق من الحاسوب.",
 };
 
 export const pt: Dict = {
@@ -958,4 +961,5 @@ export const pt: Dict = {
   "mgr.announce.on": "O gerente está em execução.",
   "mgr.announce.failed": "Não foi possível iniciar o gerente.",
   "mgr.res.no_root": "Nenhuma pasta de trabalho está definida no seu computador. Escolha uma no painel do gerente lá.",
+  "mgr.res.stopFailed": "Não foi possível parar o gerente. Verifique o computador.",
 };

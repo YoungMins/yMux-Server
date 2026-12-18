@@ -124,7 +124,9 @@ export const LINK_RESULTS = ["started", "stopped", "none", "busy", "gone", "fail
 
 /** Results of the `manager` op, per action (PROTOCOL.md 5.2). */
 export const MANAGER_START_RESULTS = ["starting", "already", "off", "tracking", "no_root"] as const;
-export const MANAGER_STOP_RESULTS = ["stopped", "none"] as const;
+export const MANAGER_STOP_RESULTS = ["stopped", "none", "failed"] as const;
+/** `stop_all` never answers `failed`. */
+export const MANAGER_STOP_ALL_RESULTS = ["stopped", "none"] as const;
 
 export const MANAGER_STATES = ["off", "starting", "on", "failed"] as const;
 export const MANAGER_AGENTS = ["claude", "codex"] as const;

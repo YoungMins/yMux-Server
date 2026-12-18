@@ -238,6 +238,7 @@ export const ko: Dict = {
   "mgr.announce.on": "매니저가 실행 중입니다.",
   "mgr.announce.failed": "매니저를 시작하지 못했습니다.",
   "mgr.res.no_root": "컴퓨터에 작업 폴더가 지정되어 있지 않습니다. 컴퓨터의 매니저 패널에서 선택하세요.",
+  "mgr.res.stopFailed": "매니저를 중지하지 못했습니다. 컴퓨터를 확인하세요.",
 };
 
 export const ja: Dict = {
@@ -478,6 +479,7 @@ export const ja: Dict = {
   "mgr.announce.on": "マネージャーが実行中です。",
   "mgr.announce.failed": "マネージャーを起動できませんでした。",
   "mgr.res.no_root": "パソコンに作業フォルダが設定されていません。パソコンのマネージャーパネルで選んでください。",
+  "mgr.res.stopFailed": "マネージャーを停止できませんでした。パソコンを確認してください。",
 };
 
 export const zh: Dict = {
@@ -718,6 +720,7 @@ export const zh: Dict = {
   "mgr.announce.on": "管理器正在运行。",
   "mgr.announce.failed": "管理器无法启动。",
   "mgr.res.no_root": "电脑上未设置工作文件夹。请在电脑的管理器面板中选择一个。",
+  "mgr.res.stopFailed": "无法停止管理器。请检查电脑。",
 };
 
 export const hi: Dict = {
@@ -958,4 +961,5 @@ export const hi: Dict = {
   "mgr.announce.on": "मैनेजर चल रहा है।",
   "mgr.announce.failed": "मैनेजर शुरू नहीं हो सका।",
   "mgr.res.no_root": "आपके कंप्यूटर पर कोई वर्क फ़ोल्डर तय नहीं है। वहाँ मैनेजर पैनल में एक चुनें।",
+  "mgr.res.stopFailed": "मैनेजर रोका नहीं जा सका। अपना कंप्यूटर देखें।",
 };
