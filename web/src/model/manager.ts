@@ -89,15 +89,11 @@ export function managerCard(a: CardInput): Card {
 
 export type Msg = { kind: "key"; key: Key } | { kind: "error"; code: string };
 
-const RESULT_KEY: Record<string, Key> = {
-  starting: "mgr.res.starting",
-  already: "mgr.res.already",
-  off: "mgr.res.off",
-  tracking: "mgr.res.tracking",
-  no_root: "mgr.res.no_root",
-  stopped: "mgr.res.stopped",
-  none: "mgr.res.none",
-  failed: "mgr.res.stopFailed",
+const RESULT_KEY: Record<ManagerAction, Record<string, Key>> = {
+  start: { starting: "mgr.res.starting", already: "mgr.res.already", off: "mgr.res.off", tracking: "mgr.res.tracking", no_root: "mgr.res.no_root" },
+  stop: { stopped: "mgr.res.stopped", none: "mgr.res.none", failed: "mgr.res.stopFailed" },
+  // not "Manager stopped": a running manager only gets Escape and stays on
+  stop_all: { stopped: "mgr.res.stopAllStopped", none: "mgr.res.none" },
 };
 
 /** The words for one reply: a result word of that action, else an error code, else a plain failure. */
@@ -105,7 +101,7 @@ export function managerMessage(action: ManagerAction, r: ReplyResult): Msg {
   if (!r.ok) return r.code === "unknown_op" ? { kind: "key", key: "mgr.tooOld" } : { kind: "error", code: r.code };
   const word = (r.data as { result?: unknown } | null)?.result;
   const allowed: readonly string[] = action === "start" ? MANAGER_START_RESULTS : action === "stop" ? MANAGER_STOP_RESULTS : MANAGER_STOP_ALL_RESULTS;
-  return typeof word === "string" && allowed.includes(word) ? { kind: "key", key: RESULT_KEY[word]! } : { kind: "key", key: "res.failed" };
+  return typeof word === "string" && allowed.includes(word) ? { kind: "key", key: RESULT_KEY[action][word]! } : { kind: "key", key: "res.failed" };
 }
 
 /** Messages that report something that went wrong (drawn as an error). */

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { LANGS, TABLE } from "../i18n";
 import { ARM_MS, MSG_MS, ManagerNotes, STALL_MS, failureKey, isErrorMsg, managerCard, managerMessage, managerSig, startedOk, type CardInput } from "./manager";
 import { parseBody, parseListManager, parseManager, validateCmd, type Cmd, type ManagerInfo } from "../protocol/messages";
 
@@ -139,6 +140,12 @@ describe("managerCard", () => {
   });
 });
 
+const EXPECT: Record<string, Record<string, string>> = {
+  start: { starting: "mgr.res.starting", already: "mgr.res.already", off: "mgr.res.off", tracking: "mgr.res.tracking", no_root: "mgr.res.no_root" },
+  stop: { stopped: "mgr.res.stopped", none: "mgr.res.none", failed: "mgr.res.stopFailed" },
+  stop_all: { stopped: "mgr.res.stopAllStopped", none: "mgr.res.none" },
+};
+
 describe("managerMessage", () => {
   const ok = (result: string) => ({ ok: true as const, data: { result } });
   it("has words for every result of every action", () => {
@@ -147,7 +154,7 @@ describe("managerMessage", () => {
       ["stop", ["stopped", "none", "failed"]],
       ["stop_all", ["stopped", "none"]],
     ] as const) {
-      for (const r of results) expect(managerMessage(action, ok(r)), `${action}:${r}`).toEqual({ kind: "key", key: r === "failed" ? "mgr.res.stopFailed" : `mgr.res.${r}` });
+      for (const r of results) expect(managerMessage(action, ok(r)), `${action}:${r}`).toEqual({ kind: "key", key: EXPECT[action][r] });
     }
   });
   it("a result of another action, an unknown word or a bad shape is a plain failure", () => {
@@ -163,6 +170,16 @@ describe("managerMessage", () => {
   it("errors pass through as codes (forbidden, timeout, offline); unknown_op means an old desktop", () => {
     for (const code of ["forbidden", "timeout", "offline", "no_session"]) expect(managerMessage("start", { ok: false, code })).toEqual({ kind: "error", code });
     expect(managerMessage("stop", { ok: false, code: "unknown_op" })).toEqual({ kind: "key", key: "mgr.tooOld" });
+  });
+  it("stop_all stopped never reads as the manager having stopped, in any language", () => {
+    const all = managerMessage("stop_all", ok("stopped"));
+    const one = managerMessage("stop", ok("stopped"));
+    expect(all).not.toEqual(one);
+    for (const lang of LANGS) {
+      const d = TABLE[lang] as Record<string, string>;
+      expect(d["mgr.res.stopAllStopped"], lang).not.toBe(d["mgr.res.stopped"]);
+      expect(d["mgr.stopAllConfirm"], lang).not.toBe(d["mgr.stopConfirm"]);
+    }
   });
   it("a failed stop and plain failures read as errors; results do not", () => {
     expect(isErrorMsg(managerMessage("stop", ok("failed")))).toBe(true);
