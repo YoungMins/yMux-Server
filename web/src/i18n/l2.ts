@@ -233,6 +233,10 @@ export const es: Dict = {
   "mgr.res.none": "No había nada que detener.",
   "mgr.tooOld": "El yMux de este ordenador es demasiado antiguo para el gestor. Actualiza yMux.",
   "mgr.region": "Gestor, {state}",
+  "mgr.startConfirm": "Toca de nuevo para iniciar",
+  "mgr.noAsk": "El gestor se ejecuta en tu ordenador y actúa sin pedir permiso.",
+  "mgr.announce.on": "El gestor está en ejecución.",
+  "mgr.announce.failed": "El gestor no pudo iniciarse.",
 };
 
 export const fr: Dict = {
@@ -468,6 +472,10 @@ export const fr: Dict = {
   "mgr.res.none": "Il n'y avait rien à arrêter.",
   "mgr.tooOld": "Le yMux de cet ordinateur est trop ancien pour le gestionnaire. Mettez yMux à jour.",
   "mgr.region": "Gestionnaire, {state}",
+  "mgr.startConfirm": "Touchez à nouveau pour démarrer",
+  "mgr.noAsk": "Le gestionnaire s'exécute sur votre ordinateur et agit sans demander d'autorisation.",
+  "mgr.announce.on": "Le gestionnaire est en cours d'exécution.",
+  "mgr.announce.failed": "Le gestionnaire n'a pas pu démarrer.",
 };
 
 export const ar: Dict = {
@@ -703,6 +711,10 @@ export const ar: Dict = {
   "mgr.res.none": "لم يكن هناك ما يُوقَف.",
   "mgr.tooOld": "إصدار yMux على هذا الكمبيوتر قديم جدًا للمدير. حدّث yMux.",
   "mgr.region": "المدير، {state}",
+  "mgr.startConfirm": "اضغط مرة أخرى للبدء",
+  "mgr.noAsk": "يعمل المدير على حاسوبك ويتصرف دون طلب إذن.",
+  "mgr.announce.on": "المدير قيد التشغيل.",
+  "mgr.announce.failed": "تعذّر بدء المدير.",
 };
 
 export const pt: Dict = {
@@ -938,4 +950,8 @@ export const pt: Dict = {
   "mgr.res.none": "Não havia nada para parar.",
   "mgr.tooOld": "O yMux deste computador é antigo demais para o gerente. Atualize o yMux.",
   "mgr.region": "Gerente, {state}",
+  "mgr.startConfirm": "Toque de novo para iniciar",
+  "mgr.noAsk": "O gerente é executado no seu computador e age sem pedir permissão.",
+  "mgr.announce.on": "O gerente está em execução.",
+  "mgr.announce.failed": "Não foi possível iniciar o gerente.",
 };

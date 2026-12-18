@@ -1,4 +1,5 @@
 import { t } from "./i18n";
+import { ManagerNotes } from "./model/manager";
 import { paneKey, parsePaneHash, resolvePaneHash, paneHash, type PaneRef } from "./model/route";
 import { Fleet } from "./net/fleet";
 import { parsePairLink, type PairParse } from "./net/pairing";
@@ -45,6 +46,7 @@ export function startApp(root: HTMLElement): void {
 
   const ctx: Ctx = {
     fleet,
+    managerNotes: new ManagerNotes(),
     get legacy() {
       return legacy;
     },

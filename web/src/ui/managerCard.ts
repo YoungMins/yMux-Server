@@ -1,7 +1,7 @@
 // The manager card at the top of a computer's agent list (PROTOCOL.md 5.2, `manager`).
 // State and words come from model/manager.ts; this only draws them and sends the commands.
 import { t, type Key } from "../i18n";
-import { failureKey, managerCard, managerMessage, managerSig, startedOk, type BtnState, type Card, type ManagerAction, type ManagerNotes, type Msg } from "../model/manager";
+import { failureKey, managerCard, managerMessage, managerSig, startedOk, type BtnState, type Card, type ArmKey, type ManagerAction, type ManagerNotes, type Msg } from "../model/manager";
 import { isOnline, type Remote } from "../net/remote";
 import type { Cmd } from "../protocol/messages";
 import { errorText } from "./common";
@@ -69,36 +69,41 @@ export function managerCardEl(env: CardEnv): HTMLElement | null {
     state === "hidden"
       ? null
       : h("button", { class: `btn ${cls}`, type: "button", disabled: state === "disabled", "data-mgr": `${desktopId}:${name}`, onclick }, label);
-  const confirmBtn = (name: "stop" | "stop_all", state: BtnState, label: Key, confirm: Key): HTMLElement | null => {
+  /** A button that needs a second tap: the first one only arms it. */
+  const confirmBtn = (name: ArmKey, state: BtnState, cls: string, label: Key, confirm: Key, go: () => void): HTMLElement | null => {
     const on = armed === name;
-    const el = btn(name, state, `btn--danger${on ? " is-armed" : ""}`, t(on ? confirm : label), () => {
-      if (notes.tap(desktopId, name, Date.now())) run(env, name, false);
+    return btn(name, state, `${cls}${on ? " is-armed" : ""}`, t(on ? confirm : label), () => {
+      if (notes.tap(desktopId, name, Date.now())) go();
       else {
         env.announce(t(confirm));
         env.refresh();
       }
     });
-    return el;
   };
 
   const stateText = t(STATE_KEY[card.phase]!);
   const note = notes.message(desktopId, now);
   const line =
     card.phase === "failed" ? t(failureKey(card.error)) : card.needsSwitch ? t("mgr.needSwitch") : "";
+  const starting = armed === "resume" || armed === "fresh";
+  const starts = [
+    confirmBtn("resume", card.resume, "btn--primary", "mgr.continue", "mgr.startConfirm", () => run(env, "start", true)),
+    confirmBtn("fresh", card.fresh, "btn--quiet", "mgr.new", "mgr.startConfirm", () => run(env, "start", false)),
+  ].filter((b): b is HTMLElement => b !== null);
   const buttons = [
-    btn("resume", card.resume, "btn--primary", t("mgr.continue"), () => run(env, "start", true)),
-    btn("fresh", card.fresh, "btn--quiet", t("mgr.new"), () => run(env, "start", false)),
     btn("open", card.open, "btn--primary", t("mgr.open"), () => env.open(s.manager!.pane)),
-    confirmBtn("stop", card.stop, "mgr.stop", "mgr.stopConfirm"),
-    confirmBtn("stop_all", card.stopAll, "mgr.stopAll", "mgr.stopAllConfirm"),
+    confirmBtn("stop", card.stop, "btn--danger", "mgr.stop", "mgr.stopConfirm", () => run(env, "stop", false)),
+    confirmBtn("stop_all", card.stopAll, "btn--danger", "mgr.stopAll", "mgr.stopAllConfirm", () => run(env, "stop_all", false)),
   ].filter((b): b is HTMLElement => b !== null);
 
   return h(
     "section",
     { class: `mgr mgr--${card.phase}`, "data-desk": desktopId, "data-stamp": cardStamp(desktopId, remote, notes, now), "aria-label": t("mgr.region", { state: stateText }) },
-    h("div", { class: "mgr__head" }, h("h2", { class: "mgr__title" }, t("mgr.title")), h("span", { class: "mgr__state" }, stateText)),
+    h("div", { class: "mgr__head" }, h("h2", { class: "mgr__title", tabindex: "-1", "data-mgr": `${desktopId}:head` }, t("mgr.title")), h("span", { class: "mgr__state" }, stateText)),
     line ? h("p", { class: "mgr__line" }, line) : null,
+    starting ? h("p", { class: "mgr__line" }, t("mgr.noAsk")) : null,
     note ? h("p", { class: "mgr__line mgr__note" }, msgText(note)) : null,
+    starts.length > 0 ? h("div", { class: "mgr__btns mgr__btns--apart" }, ...starts) : null,
     buttons.length > 0 ? h("div", { class: "mgr__btns" }, ...buttons) : null,
   );
 }

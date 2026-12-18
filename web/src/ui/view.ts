@@ -1,3 +1,4 @@
+import type { ManagerNotes } from "../model/manager";
 import type { Fleet } from "../net/fleet";
 import type { AddResult, Pairing } from "../net/storage";
 
@@ -10,6 +11,8 @@ export type AddOutcome = AddResult | { ok: false; reason: "save" | "not_confirme
 
 export interface Ctx {
   fleet: Fleet;
+  /** The manager cards' notes; they outlive any one list view. */
+  managerNotes: ManagerNotes;
   /** A pairing from before link keys existed was found and nothing else is paired. */
   legacy: boolean;
   /** Hash navigation. */

@@ -128,8 +128,11 @@ describe("managerCard", () => {
   it("a start answered `starting` while the state still says off reads as starting, and stalls the same way", () => {
     expect(card({ localStart: 1500 }).phase).toBe("starting");
     expect(card({ localStart: 1500, now: 1500 + STALL_MS }).phase).toBe("stalled");
+    // a failed card with a start pending drops its old error and disables the buttons
+    const f = card({ info: info({ state: "failed", error: "other" }), localStart: 1500 });
+    expect(f).toMatchObject({ phase: "starting", error: "", resume: "disabled", fresh: "disabled" });
     // a state that moved on is not overridden
-    expect(card({ info: info({ state: "failed", error: "other" }), localStart: 1500 }).phase).toBe("failed");
+    expect(card({ info: info({ state: "on", pane: PANE }), localStart: 1500 }).phase).toBe("on");
   });
 });
 
@@ -226,5 +229,44 @@ describe("ManagerNotes", () => {
     expect(n.armed(A, 100 + ARM_MS)).toBeNull();
     expect(n.tap(A, "stop", 100 + ARM_MS)).toBe(false); // too late: arms again
     expect(n.armed(B, 0)).toBeNull(); // computers are independent
+  });
+  it("outlives a list view: the same notes keep a pending start and take its reply", () => {
+    const n = new ManagerNotes(); // the app context holds one; a view that is rebuilt reads the same one
+    const s = n.begin(A, "start");
+    expect(n.busy(A)).toBe(true); // a rebuilt view still sees the start in flight
+    expect(n.settle(A, s, msg, sigOff, 10, true)).toBe(true);
+    expect(n.localStart(A, sigOff)).toBe(10);
+  });
+  it("settling the same answer twice announces once", () => {
+    const n = new ManagerNotes();
+    const s = n.begin(A, "start");
+    expect(n.settle(A, s, msg, sigOff, 1, true)).toBe(true);
+    expect(n.settle(A, s, msg, sigOff, 2, true)).toBe(false);
+    expect(n.localStart(A, sigOff)).toBe(1);
+    // a different late answer still replaces the provisional one
+    expect(n.settle(A, s, { kind: "key", key: "mgr.res.already" }, sigOff, 3)).toBe(true);
+  });
+  it("announces starting -> on and starting -> failed once each, nothing else", () => {
+    const n = new ManagerNotes();
+    expect(n.finished(A, "off")).toBeNull();
+    expect(n.finished(A, "starting")).toBeNull();
+    expect(n.finished(A, "starting")).toBeNull();
+    expect(n.finished(A, "on")).toBe("on");
+    expect(n.finished(A, "on")).toBeNull();
+    n.finished(A, "off");
+    n.finished(A, "starting");
+    expect(n.finished(A, "stalled")).toBeNull();
+    expect(n.finished(A, "failed")).toBe("failed");
+    expect(n.finished(A, "failed")).toBeNull();
+    expect(n.finished(B, "on")).toBeNull(); // a card first seen already running says nothing
+    n.finished(A, "off");
+    expect(n.finished(A, "on")).toBeNull(); // not preceded by starting
+  });
+  it("any of the four buttons can be armed", () => {
+    const n = new ManagerNotes();
+    expect(n.tap(A, "resume", 0)).toBe(false);
+    expect(n.armed(A, 1)).toBe("resume");
+    expect(n.tap(A, "fresh", 2)).toBe(false);
+    expect(n.tap(A, "fresh", 3)).toBe(true);
   });
 });

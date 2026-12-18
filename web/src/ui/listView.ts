@@ -1,7 +1,6 @@
 import { currentLang, t, type Key } from "../i18n";
 import { desktopName } from "../model/desktops";
 import { listSections, rowSubtitle, showsComputers, subtitleContext } from "../model/chat";
-import { ManagerNotes } from "../model/manager";
 import { collapseKey, groupPanes, parseCollapsed, serializeCollapsed, summaryParts, toggleCollapsed, type PaneGroup, type StatusCounts } from "../model/groups";
 import { comparePanes, formatSince } from "../model/panes";
 import { paneHash, paneKey } from "../model/route";
@@ -9,7 +8,7 @@ import type { Pane } from "../protocol/messages";
 import { accountBadge, connectionNotice, computerName, installHint, offlineSinceText, onlineText, statusDot, statusText } from "./common";
 import { h, setChildren } from "./dom";
 import { icon } from "./icons";
-import { cardStamp, managerCardEl } from "./managerCard";
+import { cardOf, cardStamp, managerCardEl } from "./managerCard";
 import type { Ctx, View } from "./view";
 
 const COLLAPSED_STORE = "ymux-remote-collapsed";
@@ -56,7 +55,7 @@ export function tickSince(root: ParentNode): void {
 export function listView(ctx: Ctx): ListView {
   const body = h("div", { class: "list" });
   const live = h("div", { class: "sr-only", role: "status", "aria-live": "polite" });
-  const notes = new ManagerNotes();
+  const notes = ctx.managerNotes;
   /** The phase each manager card was drawn in, so the clock can redraw one that has since stalled. */
   const drawn = new Map<string, string>();
   const el = h(
@@ -150,10 +149,25 @@ export function listView(ctx: Ctx): ListView {
     return h("div", { class: "wsgroup" }, h("div", { class: "wsgroup__head" }, toggle), rows);
   };
 
+  /** Back to the button that had focus; if it is now disabled or gone, the first enabled one of that card, else its heading. */
+  const refocus = (name: string): void => {
+    const cut = name.lastIndexOf(":");
+    const id = name.slice(0, cut);
+    const mine = [...body.querySelectorAll<HTMLElement>("[data-mgr]")].filter((b) => b.dataset.mgr?.startsWith(`${id}:`));
+    const usable = (b: HTMLElement): boolean => b.tagName !== "BUTTON" || !(b as HTMLButtonElement).disabled;
+    const buttons = mine.filter((b) => b.tagName === "BUTTON");
+    (mine.find((b) => b.dataset.mgr === name && usable(b)) ?? buttons.find(usable) ?? mine.find((b) => b.tagName !== "BUTTON"))?.focus();
+  };
+
   const render = (): void => {
     const entries = ctx.fleet.entries();
     notes.prune(entries.map((e) => e.pairing.desktopId));
     const focused = (document.activeElement as HTMLElement | null)?.dataset?.mgr ?? null;
+    // a start that just finished (or failed) is said once, whichever list view happens to be drawn
+    for (const e of entries) {
+      const done = notes.finished(e.pairing.desktopId, cardOf(e.pairing.desktopId, e.remote, notes, Date.now()).phase);
+      if (done) live.textContent = t(done === "on" ? "mgr.announce.on" : "mgr.announce.failed");
+    }
     const sections = listSections(
       entries.map((e) => ({
         desktopId: e.pairing.desktopId,
@@ -190,10 +204,8 @@ export function listView(ctx: Ctx): ListView {
         desktopId: s.desktopId,
         remote: entry.remote,
         notes,
-        refresh: render,
-        announce: (text) => {
-          live.textContent = text;
-        },
+        refresh: () => notes.emit(null),
+        announce: (text) => notes.emit(text),
         open: (pane) => ctx.go(paneHash({ desktopId: s.desktopId, pane })),
       });
       if (card) parts.push(card);
@@ -214,11 +226,19 @@ export function listView(ctx: Ctx): ListView {
     drawn.clear();
     for (const c of body.querySelectorAll<HTMLElement>("[data-desk]")) drawn.set(c.dataset.desk ?? "", c.dataset.stamp ?? "");
     // a repaint must not drop the keyboard focus from a card button
-    if (focused) for (const b of body.querySelectorAll<HTMLElement>("[data-mgr]")) if (b.dataset.mgr === focused && !(b as HTMLButtonElement).disabled) b.focus();
+    if (focused) refocus(focused);
   };
 
   render();
-  const unsub = ctx.fleet.subscribe(render);
+  const unsubFleet = ctx.fleet.subscribe(render);
+  const unsubNotes = notes.subscribe((say) => {
+    if (say) live.textContent = say;
+    render();
+  });
+  const unsub = (): void => {
+    unsubFleet();
+    unsubNotes();
+  };
   const timer = setInterval(() => {
     tickSince(body);
     // a card changes by the clock alone when it stalls, when a result line fades, or when an armed button lapses

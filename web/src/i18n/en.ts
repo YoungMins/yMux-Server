@@ -231,6 +231,10 @@ export const en = {
   "mgr.res.none": "There was nothing to stop.",
   "mgr.tooOld": "This computer's yMux is too old for the manager. Update yMux.",
   "mgr.region": "Manager, {state}",
+  "mgr.startConfirm": "Tap again to start",
+  "mgr.noAsk": "The manager runs on your computer and acts without asking for permission.",
+  "mgr.announce.on": "The manager is running.",
+  "mgr.announce.failed": "The manager could not start.",
 } as const;
 
 export type Key = keyof typeof en;

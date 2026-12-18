@@ -233,6 +233,10 @@ export const ru: Dict = {
   "mgr.res.none": "Останавливать было нечего.",
   "mgr.tooOld": "yMux на этом компьютере слишком старый для менеджера. Обновите yMux.",
   "mgr.region": "Менеджер, {state}",
+  "mgr.startConfirm": "Нажмите ещё раз, чтобы запустить",
+  "mgr.noAsk": "Менеджер работает на вашем компьютере и действует без запроса разрешений.",
+  "mgr.announce.on": "Менеджер запущен.",
+  "mgr.announce.failed": "Не удалось запустить менеджера.",
 };
 
 export const tr: Dict = {
@@ -468,6 +472,10 @@ export const tr: Dict = {
   "mgr.res.none": "Durdurulacak bir şey yoktu.",
   "mgr.tooOld": "Bu bilgisayardaki yMux, yönetici için çok eski. yMux'u güncelleyin.",
   "mgr.region": "Yönetici, {state}",
+  "mgr.startConfirm": "Başlatmak için tekrar dokunun",
+  "mgr.noAsk": "Yönetici bilgisayarınızda çalışır ve izin sormadan hareket eder.",
+  "mgr.announce.on": "Yönetici çalışıyor.",
+  "mgr.announce.failed": "Yönetici başlatılamadı.",
 };
 
 export const de: Dict = {
@@ -703,6 +711,10 @@ export const de: Dict = {
   "mgr.res.none": "Es gab nichts zu stoppen.",
   "mgr.tooOld": "Das yMux auf diesem Computer ist zu alt für den Manager. Aktualisiere yMux.",
   "mgr.region": "Manager, {state}",
+  "mgr.startConfirm": "Zum Starten noch einmal tippen",
+  "mgr.noAsk": "Der Manager läuft auf deinem Computer und handelt, ohne um Erlaubnis zu fragen.",
+  "mgr.announce.on": "Der Manager läuft.",
+  "mgr.announce.failed": "Der Manager konnte nicht gestartet werden.",
 };
 
 export const vi: Dict = {
@@ -938,4 +950,8 @@ export const vi: Dict = {
   "mgr.res.none": "Không có gì để dừng.",
   "mgr.tooOld": "yMux trên máy tính này quá cũ để dùng trình quản lý. Hãy cập nhật yMux.",
   "mgr.region": "Trình quản lý, {state}",
+  "mgr.startConfirm": "Chạm lần nữa để khởi động",
+  "mgr.noAsk": "Trình quản lý chạy trên máy tính của bạn và hành động mà không hỏi quyền.",
+  "mgr.announce.on": "Trình quản lý đang chạy.",
+  "mgr.announce.failed": "Không khởi động được trình quản lý.",
 };

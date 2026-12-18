@@ -20,6 +20,8 @@ export const ARM_MS = 3000;
 export type BtnState = "hidden" | "disabled" | "enabled";
 export type Phase = "off" | "starting" | "stalled" | "on" | "failed";
 export type ManagerAction = "start" | "stop" | "stop_all";
+/** The buttons that ask for a second tap. */
+export type ArmKey = "resume" | "fresh" | "stop" | "stop_all";
 
 /** Changes whenever anything the card shows changes; a note or a local start belongs to one value of it. */
 export const managerSig = (m: ManagerInfo | null): string =>
@@ -60,7 +62,7 @@ export function managerCard(a: CardInput): Card {
   if (!m) return HIDDEN;
   let phase: Phase = m.state;
   let since = a.since;
-  if (m.state === "off" && a.localStart !== null) {
+  if ((m.state === "off" || m.state === "failed") && a.localStart !== null) {
     phase = "starting";
     since = a.localStart;
   }
@@ -117,7 +119,9 @@ interface Note {
   /** The card's `managerSig` when `localStart` was recorded. */
   sig: string;
   localStart: number | null;
-  armed: { which: "stop" | "stop_all"; at: number } | null;
+  armed: { which: ArmKey; at: number } | null;
+  /** The last phase the card was drawn in, for announcing a start that finished. */
+  phase: Phase | null;
 }
 
 /**
@@ -126,11 +130,23 @@ interface Note {
  */
 export class ManagerNotes {
   private m = new Map<string, Note>();
+  private subs = new Set<(say: string | null) => void>();
+
+  /** The list views draw from these notes; one that is rebuilt subscribes anew. Returns the unsubscribe. */
+  subscribe(fn: (say: string | null) => void): () => void {
+    this.subs.add(fn);
+    return () => this.subs.delete(fn);
+  }
+
+  /** Something changed (`say` null) or a line for screen readers; every live list view hears it. */
+  emit(say: string | null): void {
+    for (const fn of [...this.subs]) fn(say);
+  }
 
   private note(id: string): Note {
     let n = this.m.get(id);
     if (!n) {
-      n = { seq: 0, pending: null, msg: null, at: 0, sig: "", localStart: null, armed: null };
+      n = { seq: 0, pending: null, msg: null, at: 0, sig: "", localStart: null, armed: null, phase: null };
       this.m.set(id, n);
     }
     return n;
@@ -150,6 +166,8 @@ export class ManagerNotes {
   settle(id: string, seq: number, msg: Msg, sig: string, now: number, started = false): boolean {
     const n = this.m.get(id);
     if (!n || n.seq !== seq) return false;
+    // the same answer twice (a late copy after the first) changes nothing and is announced once
+    if (n.pending === null && n.msg && JSON.stringify(n.msg) === JSON.stringify(msg)) return false;
     n.pending = null;
     n.msg = msg;
     n.at = now;
@@ -174,7 +192,7 @@ export class ManagerNotes {
   }
 
   /** First tap arms (returns false), a second tap of the same button within ARM_MS confirms (true). */
-  tap(id: string, which: "stop" | "stop_all", now: number): boolean {
+  tap(id: string, which: ArmKey, now: number): boolean {
     const n = this.note(id);
     if (n.armed && n.armed.which === which && now - n.armed.at < ARM_MS) {
       n.armed = null;
@@ -184,7 +202,7 @@ export class ManagerNotes {
     return false;
   }
 
-  armed(id: string, now: number): "stop" | "stop_all" | null {
+  armed(id: string, now: number): ArmKey | null {
     const a = this.m.get(id)?.armed;
     return a && now - a.at < ARM_MS ? a.which : null;
   }
@@ -192,6 +210,17 @@ export class ManagerNotes {
   disarm(id: string): void {
     const n = this.m.get(id);
     if (n) n.armed = null;
+  }
+
+  /**
+   * The card was drawn in `phase`: "on" or "failed" when a start (starting or stalled before) just
+   * finished, once; otherwise null.
+   */
+  finished(id: string, phase: Phase): "on" | "failed" | null {
+    const n = this.note(id);
+    const was = n.phase;
+    n.phase = phase;
+    return (was === "starting" || was === "stalled") && (phase === "on" || phase === "failed") ? phase : null;
   }
 
   /** Forget computers that are no longer paired. */

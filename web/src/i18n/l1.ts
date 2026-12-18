@@ -233,6 +233,10 @@ export const ko: Dict = {
   "mgr.res.none": "중지할 것이 없습니다.",
   "mgr.tooOld": "이 컴퓨터의 yMux가 너무 오래되어 매니저를 쓸 수 없습니다. yMux를 업데이트하세요.",
   "mgr.region": "매니저, {state}",
+  "mgr.startConfirm": "한 번 더 누르면 시작",
+  "mgr.noAsk": "매니저는 컴퓨터에서 실행되며 허락을 묻지 않고 동작합니다.",
+  "mgr.announce.on": "매니저가 실행 중입니다.",
+  "mgr.announce.failed": "매니저를 시작하지 못했습니다.",
 };
 
 export const ja: Dict = {
@@ -468,6 +472,10 @@ export const ja: Dict = {
   "mgr.res.none": "停止するものはありませんでした。",
   "mgr.tooOld": "このパソコンの yMux が古いため、マネージャーを使えません。yMux を更新してください。",
   "mgr.region": "マネージャー、{state}",
+  "mgr.startConfirm": "もう一度タップで開始",
+  "mgr.noAsk": "マネージャーはパソコン上で動作し、許可を求めずに操作します。",
+  "mgr.announce.on": "マネージャーが実行中です。",
+  "mgr.announce.failed": "マネージャーを起動できませんでした。",
 };
 
 export const zh: Dict = {
@@ -703,6 +711,10 @@ export const zh: Dict = {
   "mgr.res.none": "没有可停止的内容。",
   "mgr.tooOld": "这台电脑上的 yMux 版本过旧，无法使用管理器。请更新 yMux。",
   "mgr.region": "管理器，{state}",
+  "mgr.startConfirm": "再点一次以启动",
+  "mgr.noAsk": "管理器在你的电脑上运行，操作时不会征求许可。",
+  "mgr.announce.on": "管理器正在运行。",
+  "mgr.announce.failed": "管理器无法启动。",
 };
 
 export const hi: Dict = {
@@ -938,4 +950,8 @@ export const hi: Dict = {
   "mgr.res.none": "रोकने के लिए कुछ नहीं था।",
   "mgr.tooOld": "इस कंप्यूटर का yMux मैनेजर के लिए बहुत पुराना है। yMux अपडेट करें।",
   "mgr.region": "मैनेजर, {state}",
+  "mgr.startConfirm": "शुरू करने के लिए फिर टैप करें",
+  "mgr.noAsk": "मैनेजर आपके कंप्यूटर पर चलता है और अनुमति पूछे बिना काम करता है।",
+  "mgr.announce.on": "मैनेजर चल रहा है।",
+  "mgr.announce.failed": "मैनेजर शुरू नहीं हो सका।",
 };

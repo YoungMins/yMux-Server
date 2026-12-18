@@ -2148,3 +2148,13 @@ a {
 .mbadge[hidden] {
   display: none;
 }
+
+.mgr__btns--apart {
+  flex-direction: column;
+  gap: 16px;
+}
+
+.mgr__title:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
